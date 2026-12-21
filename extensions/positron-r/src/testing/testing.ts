@@ -11,6 +11,7 @@ import { runHandler } from './runner';
 import { killActiveTestRuns } from './runner-testthat';
 import { LOGGER } from '../extension';
 import { detectRPackage, getRPackageName } from '../contexts';
+import { getRConfig } from '../r-config';
 
 let controller: vscode.TestController | undefined;
 
@@ -24,13 +25,16 @@ export const onDidDiscoverTestFiles = _onDidDiscoverTestFiles.event;
 
 export async function setupTestExplorer(context: vscode.ExtensionContext) {
 	context.workspaceState.update('positron.r.testExplorerSetUp', false);
-	if (testExplorerEnabled()) {
+	const enabled = testExplorerEnabled();
+	setTestingEnabledContext(enabled);
+	if (enabled) {
 		return discoverTests(context);
 	}
 }
 
 export function refreshTestExplorer(context: vscode.ExtensionContext) {
 	const enabled = testExplorerEnabled();
+	setTestingEnabledContext(enabled);
 	const inPlace = hasTestingController();
 
 	if ((enabled && inPlace) || (!enabled && !inPlace)) {
@@ -46,10 +50,18 @@ export function refreshTestExplorer(context: vscode.ExtensionContext) {
 }
 
 function testExplorerEnabled(): boolean {
-	const extConfig = vscode.workspace.getConfiguration('positron.r');
-	const testingEnabled = extConfig.get<boolean>('testing');
+	const testingEnabled = getRConfig<boolean>('testing');
 
 	return testingEnabled === true;
+}
+
+/**
+ * Sets the `r.testingEnabled` context key, which the Testing view's welcome
+ * content uses. A `config.r.testing` clause would miss a value that is set only
+ * with the deprecated `positron.r.testing` key.
+ */
+function setTestingEnabledContext(enabled: boolean): void {
+	vscode.commands.executeCommand('setContext', 'r.testingEnabled', enabled);
 }
 
 function hasTestingController(): boolean {

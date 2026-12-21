@@ -84,7 +84,31 @@ export class Layouts {
 	 */
 	get sidebar(): Locator { return this.code.driver.currentPage.locator(SIDEBAR); }
 
+	/**
+	 * Locator for a view pane, found by the title in its header. The header can be
+	 * hidden (a view alone in its container), but its title is still in the page.
+	 * @param title The view's title, e.g. 'Plots'.
+	 */
+	viewPane(title: string): Locator {
+		const page = this.code.driver.currentPage;
+		return page.locator('.pane').filter({
+			has: page.locator(':scope > .pane-header h3.title', { hasText: new RegExp(`^${title}$`, 'i') })
+		});
+	}
+
 	constructor(private code: Code, private workbench: Workbench) { }
+
+	/**
+	 * Run a view's "Focus on X View" command by its id, without the Command Palette.
+	 * The palette can rank another command first when given a command id.
+	 * @param focusCommand The command id. Usually `<view id>.focus`, but some views
+	 * register their own, e.g. 'positronVariables.focus'.
+	 */
+	async focusView(focusCommand: string): Promise<void> {
+		await test.step(`Run ${focusCommand}`, async () => {
+			await this.code.driver.executeCommand(focusCommand);
+		});
+	}
 
 	/**
 	 * Enter a known positron layout.

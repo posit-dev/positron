@@ -23,7 +23,7 @@ let connectUserPassword: string;
 // network.
 let connectServer!: string;
 
-test.describe('Publisher - Quarto R', { tag: [tags.WORKBENCH, tags.CONNECT, tags.PUBLISHER] }, () => {
+test.describe('Publisher - Quarto R', { tag: [tags.WORKBENCH, tags.WORKBENCH_K8S, tags.CONNECT, tags.PUBLISHER] }, () => {
 
 	test.beforeAll('Get connect API key', async function ({ app, runDockerCommand, hotKeys }) {
 

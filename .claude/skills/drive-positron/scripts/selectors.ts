@@ -46,6 +46,8 @@ export const css = {
 	},
 	workbench: {
 		root: '.monaco-workbench', // the element to give focus to when taking it out of a webview; no role
+		webConfiguration: 'meta#vscode-workbench-web-configuration', // Positron Web's window configuration (folder, user data path), in data-settings; the desktop app has none
+		webConfigurationAttr: 'data-settings', // the attribute of webConfiguration that holds it, as JSON
 		sash: '.monaco-sash', // part edges to drag: not in the tree at all
 		sashHorizontal: '.monaco-sash.horizontal',
 		sashVertical: '.monaco-sash.vertical',
@@ -170,8 +172,7 @@ export const css = {
 		peekTitle: '.peekview-title',
 	},
 	chat: {
-		input: '.new-chat-input-area .native-edit-context', // monaco-paste.sh's target; the input has no accessible name
-		sessionsInput: '.sessions-chat-editor .native-edit-context',
+		input: '.new-chat-input-container .native-edit-context', // monaco-paste.sh's target; the input has no accessible name
 	},
 
 	// ---- Consoles: one instance per session, all laid out; which is active, and
@@ -321,6 +322,7 @@ export const names = {
 		clearAll: 'Clear All Plots',
 		remove: 'Remove plot', // the button beside a thumbnail, shown on hover
 		save: 'Save Plot',
+		editorSave: 'Save Plot From Active Editor', // only a plot's editor tab has it
 		overflow: 'overflow',
 		zoomPattern: '^(Fit|\\d+%)$', // the zoom menu's button is named after the zoom
 		openMenu: 'Select where to open plot',

@@ -1,0 +1,53 @@
+name: "Drive Positron: Checks"
+
+# Runs the drive-positron skill's own checks (test/check.ts) on a PR that changes
+# the skill, the setup these checks use, or a product file that one of its tests
+# reads. Nothing else in CI runs these checks. Selector drift from other product
+# changes is left to the nightly heal run.
+#
+# Plain `pull_request`: no secrets and a read-only token, so a fork PR is safe.
+
+on:
+  pull_request:
+    paths:
+      - ".claude/skills/drive-positron/**"
+      - ".github/workflows/drive-positron-checks.yml"
+      - ".github/actions/setup-claude-build-deps/**"
+      - ".github/actions/restore-build-caches/**"
+      - ".nvmrc"
+      # The lint check uses the repo's eslint config.
+      - "eslint.config.js"
+      - ".eslint-plugin-local/**"
+      # Read by test/remote-ssh.test.ts.
+      - "extensions/open-remote-ssh/src/serverConfig.ts"
+      - "extensions/open-remote-ssh/src/serverSetup.ts"
+      - "src/vs/server/node/remoteExtensionHostAgentServer.ts"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Not sparse: the drift check reads src/ and extensions/, and lint uses the repo's eslint config.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Node 24: Node 22 cannot run the .ts test files.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      # The repo's tsc, eslint, playwright and jsonc-parser.
+      - name: Install core node dependencies
+        uses: ./.github/actions/setup-claude-build-deps
+
+      - name: Run the drive-positron checks
+        run: node .claude/skills/drive-positron/test/check.ts

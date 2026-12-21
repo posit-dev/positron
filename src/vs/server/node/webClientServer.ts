@@ -151,6 +151,7 @@ export async function serveFile(filePath: string, cacheControl: CacheControl, lo
 const APP_ROOT = dirname(FileAccess.asFileUri('').fsPath);
 
 const STATIC_PATH = `/static`;
+const MANIFEST_PATH = `/resources/server/manifest.json`;
 const CALLBACK_PATH = `/callback`;
 const WEB_EXTENSION_PATH = `/web-extension-resource`;
 // --- Start PWB ---
@@ -201,6 +202,10 @@ export function createWorkbenchContentSecurityPolicy(scriptNonce: string, nlsBas
 	].join(' ');
 }
 
+interface IWebManifest {
+	start_url: string;
+}
+
 export class WebClientServer {
 
 	private readonly _webExtensionResourceUrlTemplate: URI | undefined;
@@ -237,7 +242,7 @@ export class WebClientServer {
 		// --- Start PWB: Server proxy support ---
 		this._proxyServer = httpProxy.createProxyServer({});
 		this._proxyServer.on('proxyRes', (res: http.IncomingMessage, req: http.IncomingMessage) => {
-			const base = req.url?.split('/').slice(0, 3).join('/');
+			const base = req.url?.match(/^.*?\/proxy\/[0-9]+/)?.[0];
 			if (res.headers.location && res.headers.location.startsWith('/') && base) {
 				res.headers.location = base + res.headers.location;
 			}
@@ -307,6 +312,9 @@ export class WebClientServer {
 				return serveError(req, res, 404, 'Not found.');
 			}
 			// --- End PWB ---
+			if (pathname === `${STATIC_PATH}${MANIFEST_PATH}`) {
+				return await this._handleManifest(req, res);
+			}
 			if (pathname.startsWith(STATIC_PATH) && pathname.charCodeAt(STATIC_PATH.length) === CharCode.Slash) {
 				return this._handleStatic(req, res, pathname.substring(STATIC_PATH.length));
 			}
@@ -325,7 +333,7 @@ export class WebClientServer {
 					return serveError(req, res, 403, 'Access to the requested port is forbidden.');
 				}
 
-				let path: string = pathname.replace('/proxy/', 'http://0.0.0.0:');
+				let path: string = this._proxyTarget(pathname);
 
 				// Append query string if it exists
 				if (parsedUrl.search) {
@@ -371,7 +379,7 @@ export class WebClientServer {
 				return;
 			}
 
-			let path: string = parsedUrl.replace('/proxy/', 'http://0.0.0.0:');
+			let path: string = this._proxyTarget(parsedUrl);
 
 			// Append query string if it exists. The caller passes only the pathname, so the query
 			// string must be recovered from req.url; websocket apps like marimo require it
@@ -391,6 +399,20 @@ export class WebClientServer {
 			clientSocket.destroy();
 		}
 	}
+
+	// --- Start Positron ---
+	/**
+	 * Map a `/proxy/<port>/...` path to its localhost target. Upgrades and non-GET requests arrive
+	 * with the server base path still on the path, so drop everything before `/proxy/`.
+	 */
+	private _proxyTarget(pathname: string): string {
+		const basePath = this._basePath.replace(/\/$/, '');
+		if (basePath && pathname.startsWith(`${basePath}/proxy/`)) {
+			pathname = pathname.substring(basePath.length);
+		}
+		return pathname.replace('/proxy/', 'http://0.0.0.0:');
+	}
+	// --- End Positron ---
 
 	/**
 	 * Extract the localhost port number from a `/proxy/<port>/...` path, or undefined if it can't be
@@ -436,6 +458,27 @@ export class WebClientServer {
 		return false;
 	}
 	// --- PWB End ---
+
+	private async _handleManifest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+		const filePath = join(APP_ROOT, MANIFEST_PATH);
+		let manifest: IWebManifest;
+		try {
+			manifest = JSON.parse((await promises.readFile(filePath)).toString());
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+				return serveError(req, res, 404, 'Not found');
+			}
+			throw error;
+		}
+
+		manifest.start_url = posix.join(this._getEffectiveBasePath(req), '/');
+		res.writeHead(200, {
+			'Cache-Control': 'no-store',
+			'Content-Type': 'application/json',
+			'Vary': 'X-Forwarded-Prefix'
+		});
+		return void res.end(JSON.stringify(manifest));
+	}
 
 	/**
 	 * Handle HTTP requests for /static/*
@@ -531,15 +574,8 @@ export class WebClientServer {
 	 * Handle HTTP requests for /
 	 */
 	private async _handleRoot(req: http.IncomingMessage, res: http.ServerResponse, parsedUrl: URL): Promise<void> {
-
-		const getFirstHeader = (headerName: string) => {
-			const val = req.headers[headerName];
-			return Array.isArray(val) ? val[0] : val;
-		};
-
 		// Prefix routes with basePath for clients
-		const forwardedPrefix = getFirstHeader('x-forwarded-prefix');
-		const basePath = forwardedPrefix && isSafeBasePath(forwardedPrefix) ? forwardedPrefix : this._basePath;
+		const basePath = this._getEffectiveBasePath(req);
 
 		const queryConnectionTokens = parsedUrl.searchParams.getAll(connectionTokenQueryName);
 		if (queryConnectionTokens.length === 1) {
@@ -588,12 +624,12 @@ export class WebClientServer {
 		let remoteAuthority = (
 			useTestResolver
 				? 'test+test'
-				: (getFirstHeader('x-original-host') || getFirstHeader('x-forwarded-host') || req.headers.host)
+				: (this._getFirstHeader(req, 'x-original-host') || this._getFirstHeader(req, 'x-forwarded-host') || req.headers.host)
 		);
 		if (!remoteAuthority) {
 			return serveError(req, res, 400, `Bad request.`);
 		}
-		const forwardedPort = getFirstHeader('x-forwarded-port');
+		const forwardedPort = this._getFirstHeader(req, 'x-forwarded-port');
 		if (forwardedPort) {
 			remoteAuthority = replacePort(remoteAuthority, forwardedPort);
 		}
@@ -614,7 +650,7 @@ export class WebClientServer {
 
 		if (this._logService.getLevel() === LogLevel.Trace) {
 			['x-original-host', 'x-forwarded-host', 'x-forwarded-port', 'host'].forEach(header => {
-				const value = getFirstHeader(header);
+				const value = this._getFirstHeader(req, header);
 				if (value) {
 					this._logService.trace(`[WebClientServer] ${header}: ${value}`);
 				}
@@ -863,6 +899,19 @@ export class WebClientServer {
 
 		res.writeHead(200, headers);
 		return void res.end(data);
+	}
+
+	private _getEffectiveBasePath(req: http.IncomingMessage): string {
+		const forwardedPrefix = this._getFirstHeader(req, 'x-forwarded-prefix');
+		if (forwardedPrefix && isSafeBasePath(forwardedPrefix)) {
+			return forwardedPrefix;
+		}
+		return this._basePath;
+	}
+
+	private _getFirstHeader(req: http.IncomingMessage, headerName: string): string | undefined {
+		const value = req.headers[headerName];
+		return Array.isArray(value) ? value[0] : value;
 	}
 
 	private _getScriptCspHashes(content: string): string[] {

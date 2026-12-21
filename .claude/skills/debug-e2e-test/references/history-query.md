@@ -17,7 +17,7 @@ which is exactly why the hierarchy is read from Playwright rather than assembled
 by hand.
 
 **Fallback if `resolve-test-key.js` fails.** It shells out to
-`npx playwright test --list`, so it fails as a unit when any spec fails to
+`pnpm exec playwright test --list`, so it fails as a unit when any spec fails to
 import -- run that command directly to see the real error, and fix the import
 rather than guessing a key around it. Only if listing cannot be made to work:
 grep `test/e2e/tests/` for the exact title and spec path, then walk outward to

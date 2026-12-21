@@ -41,15 +41,15 @@ Open **two terminal windows** from the repo root:
 ### Terminal 1: Start Containers
 
 ```bash
-npm run arm:start
+pnpm run arm:start
 ```
 
-Or for Rocky 8: `npm run arm:start:rocky`
+Or for Rocky 8: `pnpm run arm:start:rocky`
 
 ### Terminal 2: Connect & Setup
 
 ```bash
-npm run arm:connect
+pnpm run arm:connect
 ```
 
 You'll see a menu with two options regardless of state:
@@ -61,20 +61,20 @@ After setup completes, you're ready to run tests:
 
 ```bash
 # Electron tests (run inside the container)
-npx playwright test --project e2e-electron --workers 2 --grep @:connections
+pnpm exec playwright test --project e2e-electron --workers 2 --grep @:connections
 
 # Browser tests against the e2e server (can be run from your local Positron repo)
-npx playwright test --project e2e-server --workers 2 --grep @:web
+pnpm exec playwright test --project e2e-server --workers 2 --grep @:web
 ```
 
-## All npm Scripts
+## All Scripts
 
 ```bash
-npm run arm:start        # Start containers (ubuntu24)
-npm run arm:start:rocky  # Start containers (rocky8)
-npm run arm:connect      # Connect to container
-npm run arm:stop         # Stop containers
-npm run arm:status       # Check status
+pnpm run arm:start        # Start containers (ubuntu24)
+pnpm run arm:start:rocky  # Start containers (rocky8)
+pnpm run arm:connect      # Connect to container
+pnpm run arm:stop         # Stop containers
+pnpm run arm:status       # Check status
 ```
 
 ## CI/Automated Usage
@@ -89,14 +89,14 @@ This bypasses prompts and automatically sets up the specified branch.
 
 1. Terminal 2: `exit`
 2. Terminal 1: `Ctrl+C`
-3. Optional: `npm run arm:stop`
+3. Optional: `pnpm run arm:stop`
 
 ## View Test Reports
 
 If tests fail, view the report at http://localhost:9323:
 
 ```bash
-npx playwright show-report --host 0.0.0.0
+pnpm exec playwright show-report --host 0.0.0.0
 ```
 
 ## View Running Tests via VNC
@@ -125,19 +125,19 @@ Push changes from your local machine, then inside the container:
 
 ```bash
 git pull
-npm run compile
+pnpm run compile
 ```
 
 If you also changed tests:
 
 ```bash
-npm --prefix test/e2e run compile
+pnpm --dir test/e2e run compile
 ```
 
 If you added dependencies:
 
 ```bash
-npm run ci
+pnpm run ci
 ```
 
 ## Connecting via SSH

@@ -8,6 +8,8 @@ import { Code } from '../infra/code';
 import { ContextMenu } from './dialog-contextMenu.js';
 
 const OUTER_FRAME = '.webview';
+// Webviews the Viewer creates for Positron output, such as HTML files.
+const PREVIEW_WEBVIEW = '.webview.positron-preview-webview';
 const INNER_FRAME = '#active-frame';
 const REFRESH_BUTTON = '.preview-action-bar .codicon-refresh';
 const VIEWER_PANEL = '[id="workbench.panel.positronPreview"]';
@@ -33,6 +35,8 @@ export class Viewer {
 	get urlBar(): Locator { return this.code.driver.currentPage.getByRole('textbox', { name: 'The current URL' }); }
 	/** The frames holding pages in the Viewer; there should only ever be one. */
 	get pageFrames(): Locator { return this.code.driver.currentPage.frameLocator(OUTER_FRAME).locator('iframe'); }
+	/** The area the integrated browser draws its page over. Screenshots of the window leave the page out. */
+	get integratedBrowserArea(): Locator { return this.code.driver.currentPage.locator(`${INTEGRATED_BROWSER} .browser-container`); }
 
 	constructor(private code: Code, private contextMenu: ContextMenu) { }
 
@@ -187,6 +191,20 @@ export class Viewer {
 				const locator = getLocator(await this.getViewerContent(useIframe));
 				await expect(locator).toBeVisible({ timeout: 5000 });
 			}).toPass({ timeout });
+		});
+	}
+
+	/**
+	 * Expect text from Positron output, such as an htmltools page, in the Viewer's
+	 * webview. Unlike `expectContentVisible`, this finds the Viewer's webview by its
+	 * class, so it works while other webviews, such as the Help welcome page, are open.
+	 * Previews that extensions open do not have the class.
+	 */
+	async expectOutputTextVisible(text: string): Promise<void> {
+		await test.step(`Expect "${text}" in the Viewer's webview`, async () => {
+			const frame = this.code.driver.currentPage.frameLocator(PREVIEW_WEBVIEW).frameLocator(INNER_FRAME);
+			const content = this.code.electronApp ? frame : frame.frameLocator('iframe');
+			await expect(content.getByText(text)).toBeVisible({ timeout: 30000 });
 		});
 	}
 

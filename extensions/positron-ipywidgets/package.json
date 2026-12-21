@@ -32,9 +32,8 @@
     ]
   },
   "scripts": {
-    "vscode:prepublish": "npm run build-renderer",
-    "build-renderer": "node ./esbuild-renderer",
-    "postinstall": "cd renderer && npm install"
+    "vscode:prepublish": "pnpm run build-renderer",
+    "build-renderer": "node ./esbuild-renderer"
   },
   "dependencies": {},
   "devDependencies": {}

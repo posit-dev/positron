@@ -30,7 +30,7 @@ describe('ActivityErrorSuggestion', () => {
 		expect(screen.getByTestId('error-suggestion-bar')).toBeInTheDocument();
 
 		// The lightbulb icon is rendered via the suggestion's ThemeIcon class.
-		// eslint-disable-next-line no-restricted-syntax -- structural icon span has no role/text/testid
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- structural icon span has no role/text/testid
 		expect(container.querySelector(`.${ThemeIcon.asClassName(Codicon.lightBulb).split(' ').join('.')}`)).toBeInTheDocument();
 
 		const user = userEvent.setup();

@@ -5,7 +5,7 @@
 
 /**
  * Standalone script to generate the README.md file.
- * Run via: npm run generate-eval-catalog
+ * Run via: pnpm run generate-eval-catalog
  *
  * This script scans all test case files and generates the catalog
  * without requiring tests to be run first.

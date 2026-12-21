@@ -14,7 +14,7 @@ import {
 } from '../../common/positron/extHost.positron.protocol.js';
 import { extHostNamedCustomer, IExtHostContext } from '../../../services/extensions/common/extHostCustomers.js';
 import { IHostedLanguageContribution, ILanguageRuntimeClientCreatedEvent, ILanguageRuntimeInfo, ILanguageRuntimeMessage, ILanguageRuntimeMessageCommClosed, ILanguageRuntimeMessageCommData, ILanguageRuntimeMessageCommOpen, ILanguageRuntimeMessageError, ILanguageRuntimeMessageExecutionRequested, ILanguageRuntimeMessageInput, ILanguageRuntimeMessageOutput, ILanguageRuntimeMessagePrompt, ILanguageRuntimeMessageState, ILanguageRuntimeMessageStream, ILanguageRuntimeMetadata, ILanguageRuntimeRecommendation, ILanguageRuntimeSessionState as ILanguageRuntimeSessionState, ILanguageRuntimeService, ILanguageRuntimeStartupFailure, LanguageRuntimeMessageType, RuntimeBusyBehavior, RuntimeCodeExecutionMode, RuntimeCodeFragmentStatus, RuntimeErrorBehavior, RuntimeState, ILanguageRuntimeExit, RuntimeOutputKind, RuntimeExitReason, ILanguageRuntimeMessageWebOutput, PositronOutputLocation, LanguageRuntimeSessionMode, ILanguageRuntimeMessageResult, ILanguageRuntimeMessageClearOutput, ILanguageRuntimeMessageIPyWidget, IRuntimeManager, IRuntimeRootSignature, ILanguageRuntimeMessageUpdateOutput, ILanguageRuntimeResourceUsage, ILanguageRuntimeLaunchInfo, IRuntimeSuspendCheck, IRuntimeSuspendProgress, IRuntimeRestoreProgress, RuntimeRestoreAction } from '../../../services/languageRuntime/common/languageRuntimeService.js';
-import { ILanguageRuntimePackage, ILanguageRuntimePackageManager, ILanguageRuntimeSession, ILanguageRuntimeSessionManager, IPackageRepositoryRequest, IPackageRepositoryResponse, IPackageSpec, IRuntimeConsoleError, IRuntimeExecutionStatistics, IRuntimeMissingPackage, IRuntimeMissingPackagesTarget, IRuntimeSessionMetadata, IRuntimeSessionService, reviveRuntimeSessionMetadata, RuntimeStartMode, SessionStartReasonId } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { ILanguageRuntimePackage, ILanguageRuntimePackageManager, ILanguageRuntimeSession, ILanguageRuntimeSessionManager, IPackageMetadataOptions, IPackageRepositoryRequest, IPackageRepositoryResponse, IPackageSpec, IRuntimeConsoleError, IRuntimeExecutionStatistics, IRuntimeMissingPackage, IRuntimeMissingPackagesTarget, IRuntimeSessionMetadata, IRuntimeSessionService, reviveRuntimeSessionMetadata, RuntimeStartMode, SessionStartReasonId } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { Disposable, DisposableMap, DisposableStore, IDisposable, combinedDisposable } from '../../../../base/common/lifecycle.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
 import { IPositronConsoleService } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
@@ -45,7 +45,7 @@ import { ITextResourceEditorInput } from '../../../../platform/editor/common/edi
 import { IPositronDataExplorerService } from '../../../services/positronDataExplorer/browser/interfaces/positronDataExplorerService.js';
 import { ISettableObservable, observableValue } from '../../../../base/common/observable.js';
 import { IRuntimeStartupService } from '../../../services/runtimeStartup/common/runtimeStartupService.js';
-import { SerializableObjectWithBuffers } from '../../../services/extensions/common/proxyIdentifier.js';
+import { Dto, SerializableObjectWithBuffers } from '../../../services/extensions/common/proxyIdentifier.js';
 import { IPositronWebviewPreloadService } from '../../../services/positronWebviewPreloads/browser/positronWebviewPreloadService.js';
 import { IPositronConnectionsService } from '../../../services/positronConnections/common/interfaces/positronConnectionsService.js';
 import { IRuntimeNotebookKernelService } from '../../../contrib/runtimeNotebookKernel/common/interfaces/runtimeNotebookKernelService.js';
@@ -70,7 +70,6 @@ import { GGSQL_LANGUAGE } from '../../../contrib/positronQuarto/common/quartoLan
 import { prepareQuartoConsoleCode } from '../../../contrib/positronQuarto/common/quartoConsoleCode.js';
 import * as perf from '../../../../base/common/performance.js';
 import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
-import { Dto } from '../../../services/extensions/common/proxyIdentifier.js';
 
 /**
  * Represents a pending code evaluation in the evaluation queue.
@@ -132,14 +131,34 @@ class QueuedRuntimeStateEvent extends QueuedRuntimeEvent {
 }
 
 /**
+ * A session's connection to the extension host that runs it.
+ */
+interface IExtHostSessionConnection {
+	readonly proxy: ExtHostLanguageRuntimeShape;
+	/** The handle of the session in that extension host. */
+	readonly handle: number;
+}
+
+/**
  * Adapter class that implements ILanguageRuntimePackageManager by proxying
  * calls to the extension host.
  */
 class ExtHostLanguageRuntimePackageManagerAdapter implements ILanguageRuntimePackageManager {
+	/**
+	 * @param _connection Returns the session's current connection, so the
+	 * package manager follows the session to a new extension host.
+	 */
 	constructor(
-		private readonly _proxy: ExtHostLanguageRuntimeShape,
-		private readonly _handle: number,
+		private readonly _connection: () => IExtHostSessionConnection,
 	) { }
+
+	private get _proxy(): ExtHostLanguageRuntimeShape {
+		return this._connection().proxy;
+	}
+
+	private get _handle(): number {
+		return this._connection().handle;
+	}
 
 	getPackages(token: CancellationToken): Promise<ILanguageRuntimePackage[]> {
 		return this._proxy.$getPackages(this._handle, token);
@@ -172,8 +191,9 @@ class ExtHostLanguageRuntimePackageManagerAdapter implements ILanguageRuntimePac
 	async getPackageMetadata(
 		packageNames: string[],
 		token: CancellationToken,
+		options?: IPackageMetadataOptions,
 	): Promise<Map<string, Partial<ILanguageRuntimePackage>> | undefined> {
-		const result = await this._proxy.$getPackageMetadata(this._handle, packageNames, token);
+		const result = await this._proxy.$getPackageMetadata(this._handle, packageNames, options, token);
 		if (!result) {
 			return undefined;
 		}
@@ -316,8 +336,12 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 	/** Timer used to ensure event queue processing occurs within a set interval */
 	private _eventQueueTimer: Timeout | undefined;
 
-	/** The handle uniquely identifying this runtime session with the extension host*/
-	private handle: number;
+	/**
+	 * The connection to the extension host that runs this session. Replaced
+	 * when the session reconnects to a new extension host, and undefined while
+	 * the session has no extension host.
+	 */
+	private _connection: IExtHostSessionConnection | undefined;
 
 	/** The dynamic state of the runtime session */
 	dynState: ILanguageRuntimeSessionState;
@@ -334,7 +358,7 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 		private readonly _editorService: IEditorService,
 		private readonly _pathService: IPathService,
 		private readonly _environmentService: IWorkbenchEnvironmentService,
-		private readonly _proxy: ExtHostLanguageRuntimeShape,
+		proxy: ExtHostLanguageRuntimeShape,
 		private readonly _openerService: IOpenerService
 	) {
 
@@ -346,36 +370,8 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 		this._register(this._onDidChangeRestoreProgressEmitter);
 		this._register(this._onDidReconnectEmitter);
 
-		// Save handle
-		this.handle = initialState.handle;
-
-		// Wire the optional missing-package methods only when the extension's
-		// session implements them; see the field declarations.
-		if (initialState.capabilities.listMissingPackages) {
-			this.listMissingPackages = (target, token) =>
-				this._proxy.$listMissingPackages(this.handle, target, token ?? CancellationToken.None);
-		}
-		if (initialState.capabilities.suspend) {
-			this.checkSuspend = () => this._proxy.$checkSuspend(this.handle);
-			this.suspend = force => this._proxy.$suspendSession(this.handle, force);
-			this.cancelSuspend = () => this._proxy.$cancelSuspend(this.handle);
-			this.resume = async () => {
-				this._runtimeInfo = await this._proxy.$resumeSession(this.handle);
-				return this._runtimeInfo;
-			};
-			this.restore = (action, names) => this._proxy.$restoreSession(this.handle, action, names);
-			this.onDidChangeSuspendProgress = this._onDidChangeSuspendProgressEmitter.event;
-			this.onDidChangeRestoreProgress = this._onDidChangeRestoreProgressEmitter.event;
-		}
-		if (initialState.capabilities.getMissingPackageProbe) {
-			// Project to the declared IRuntimeConsoleError shape so extensions
-			// never receive extra frontend fields (e.g. sessionId, languageId).
-			this.getMissingPackageProbe = (error, token) =>
-				this._proxy.$getMissingPackageProbe(
-					this.handle,
-					{ name: error.name, message: error.message, traceback: error.traceback },
-					token ?? CancellationToken.None);
-		}
+		this._connection = { proxy, handle: initialState.handle };
+		this.setCapabilities(initialState.capabilities);
 
 		this.dynState = {
 			busy: false,
@@ -424,7 +420,7 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 
 		// Listen for changes to the foreground session and notify the extension host
 		this._register(this._runtimeSessionService.onDidChangeForegroundSession((session) => {
-			this._proxy.$notifyForegroundSessionChanged(session?.sessionId);
+			this._connection?.proxy.$notifyForegroundSessionChanged(session?.sessionId);
 		}));
 
 		this._register(this._runtimeSessionService.onDidReceiveRuntimeEvent(async globalEvent => {
@@ -509,6 +505,94 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 			// Propagate event
 			this._onDidReceiveRuntimeMessageClientEventEmitter.fire(ev);
 		}));
+	}
+
+	/**
+	 * The proxy of the extension host that runs this session.
+	 *
+	 * @throws An error if the session has no extension host.
+	 */
+	private get _proxy(): ExtHostLanguageRuntimeShape {
+		return this.connection.proxy;
+	}
+
+	/**
+	 * The handle of this session in the extension host that runs it.
+	 *
+	 * @throws An error if the session has no extension host.
+	 */
+	private get handle(): number {
+		return this.connection.handle;
+	}
+
+	private get connection(): IExtHostSessionConnection {
+		if (!this._connection) {
+			throw new Error(`Session ${this.sessionId} is not connected to an extension host.`);
+		}
+		return this._connection;
+	}
+
+	/**
+	 * Connects the session to the extension host that now runs it. The
+	 * session keeps its identity, listeners, and history; only the state that
+	 * belongs to the connection is reset.
+	 *
+	 * @param proxy The proxy of the extension host.
+	 * @param initialState The session's handle and state in that extension host.
+	 */
+	reconnect(proxy: ExtHostLanguageRuntimeShape, initialState: RuntimeInitialState): void {
+		this.disconnect();
+		this._connection = { proxy, handle: initialState.handle };
+		this.setCapabilities(initialState.capabilities);
+		Object.assign(this.dynState, { busy: false }, initialState.dynState);
+		this._currentState = RuntimeState.Uninitialized;
+	}
+
+	/**
+	 * Drops the session's connection when its extension host goes away. Until
+	 * the session reconnects, calls that need the extension host throw.
+	 */
+	disconnect(): void {
+		this._connection = undefined;
+
+		// Events still queued came from the old connection, and the new one
+		// numbers its events from zero.
+		clearTimeout(this._eventQueueTimer);
+		this._eventQueueTimer = undefined;
+		this._eventQueue = [];
+		this._eventClock = 0;
+	}
+
+	/**
+	 * Wires the optional missing-package and suspend members only when the extension's
+	 * session implements them; see the field declarations.
+	 */
+	private setCapabilities(capabilities: RuntimeInitialState['capabilities']): void {
+		this.listMissingPackages = capabilities.listMissingPackages ?
+			async (target, token) =>
+				this._proxy.$listMissingPackages(this.handle, target, token ?? CancellationToken.None) :
+			undefined;
+		// Project to the declared IRuntimeConsoleError shape so extensions
+		// never receive extra frontend fields (e.g. sessionId, languageId).
+		this.getMissingPackageProbe = capabilities.getMissingPackageProbe ?
+			async (error, token) =>
+				this._proxy.$getMissingPackageProbe(
+					this.handle,
+					{ name: error.name, message: error.message, traceback: error.traceback },
+					token ?? CancellationToken.None) :
+			undefined;
+
+		const suspend = !!capabilities.suspend;
+		this.checkSuspend = suspend ? async () => this._proxy.$checkSuspend(this.handle) : undefined;
+		this.suspend = suspend ? async force => this._proxy.$suspendSession(this.handle, force) : undefined;
+		this.cancelSuspend = suspend ? async () => this._proxy.$cancelSuspend(this.handle) : undefined;
+		this.resume = suspend ? async () => {
+			this._runtimeInfo = await this._proxy.$resumeSession(this.handle);
+			return this._runtimeInfo;
+		} : undefined;
+		this.restore = suspend ? async (action, names) => this._proxy.$restoreSession(this.handle, action, names) : undefined;
+		this.onDidChangeSuspendProgress = suspend ? this._onDidChangeSuspendProgressEmitter.event : undefined;
+		this.onDidChangeRestoreProgress = suspend ? this._onDidChangeRestoreProgressEmitter.event : undefined;
 	}
 
 	onDidChangeRuntimeState: Event<RuntimeState>;
@@ -743,11 +827,11 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 		return this._currentState;
 	}
 
-	openResource(resource: URI | string): Thenable<boolean> {
+	async openResource(resource: URI | string): Promise<boolean> {
 		return this._proxy.$openResource(this.handle, resource);
 	}
 
-	execute(
+	async execute(
 		code: string,
 		id: string,
 		mode: RuntimeCodeExecutionMode,
@@ -809,17 +893,17 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 		};
 	}
 
-	isCodeFragmentComplete(code: string): Thenable<RuntimeCodeFragmentStatus> {
+	async isCodeFragmentComplete(code: string): Promise<RuntimeCodeFragmentStatus> {
 		return this._proxy.$isCodeFragmentComplete(this.handle, code);
 	}
 
-	callMethod(method: string, ...args: unknown[]): Thenable<unknown> {
+	async callMethod(method: string, ...args: unknown[]): Promise<unknown> {
 		return this._proxy.$callMethod(this.handle, method, args);
 	}
 
 	/** Create a new client inside the runtime */
-	createClient<Input, Output>(type: RuntimeClientType, params: unknown, metadata?: unknown, id?: string):
-		Thenable<IRuntimeClientInstance<Input, Output>> {
+	async createClient<Input, Output>(type: RuntimeClientType, params: unknown, metadata?: unknown, id?: string):
+		Promise<IRuntimeClientInstance<Input, Output>> {
 		// Create an ID for the client if not provided.
 		id = id ?? this.generateClientId(this.runtimeMetadata.languageId, type);
 
@@ -856,7 +940,7 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 			this._clients.delete(id);
 		});
 
-		return Promise.resolve(client);
+		return client;
 	}
 
 	/** List active clients */
@@ -913,7 +997,7 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 		this._proxy.$replyToPrompt(this.handle, id, value);
 	}
 
-	setWorkingDirectory(dir: string): Promise<void> {
+	async setWorkingDirectory(dir: string): Promise<void> {
 		return this._proxy.$setWorkingDirectory(this.handle, dir);
 	}
 
@@ -951,28 +1035,28 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 
 	getPackageManager(): ILanguageRuntimePackageManager {
 		if (!this._packageManager) {
-			this._packageManager = new ExtHostLanguageRuntimePackageManagerAdapter(this._proxy, this.handle);
+			this._packageManager = new ExtHostLanguageRuntimePackageManagerAdapter(() => this.connection);
 		}
 		return this._packageManager;
 	}
 
 	/**
-	 * Optional missing-package methods, assigned in the constructor only when
+	 * Optional missing-package methods, assigned by `setCapabilities` only when
 	 * the extension's session implements them. Presence-as-capability: the
 	 * workbench gates features on `!!session.listMissingPackages`, and a
 	 * prototype method would read as "supported" for every session.
 	 */
-	readonly listMissingPackages?: (target: IRuntimeMissingPackagesTarget, token?: CancellationToken) => Promise<IRuntimeMissingPackage[]>;
-	readonly getMissingPackageProbe?: (error: IRuntimeConsoleError, token?: CancellationToken) => Promise<string | undefined>;
+	listMissingPackages?: (target: IRuntimeMissingPackagesTarget, token?: CancellationToken) => Promise<IRuntimeMissingPackage[]>;
+	getMissingPackageProbe?: (error: IRuntimeConsoleError, token?: CancellationToken) => Promise<string | undefined>;
 
-	/** Suspend members, assigned in the constructor only when the session supports suspend. */
-	readonly checkSuspend?: () => Promise<IRuntimeSuspendCheck>;
-	readonly suspend?: (force: boolean) => Promise<void>;
-	readonly cancelSuspend?: () => Promise<void>;
-	readonly resume?: () => Promise<ILanguageRuntimeInfo>;
-	readonly restore?: (action: RuntimeRestoreAction, names?: string[]) => Promise<void>;
-	readonly onDidChangeSuspendProgress?: Event<IRuntimeSuspendProgress>;
-	readonly onDidChangeRestoreProgress?: Event<IRuntimeRestoreProgress | undefined>;
+	/** Suspend members, assigned by `setCapabilities` only when the session supports suspend. */
+	checkSuspend?: () => Promise<IRuntimeSuspendCheck>;
+	suspend?: (force: boolean) => Promise<void>;
+	cancelSuspend?: () => Promise<void>;
+	resume?: () => Promise<ILanguageRuntimeInfo>;
+	restore?: (action: RuntimeRestoreAction, names?: string[]) => Promise<void>;
+	onDidChangeSuspendProgress?: Event<IRuntimeSuspendProgress>;
+	onDidChangeRestoreProgress?: Event<IRuntimeRestoreProgress | undefined>;
 
 	async showOutput(channel?: LanguageRuntimeSessionChannel): Promise<void> {
 		return this._proxy.$showOutputLanguageRuntime(this.handle, channel);
@@ -1416,7 +1500,10 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 	override dispose(): void {
 		super.dispose();
 		// Cleanup (dispose) the ExtHost side of the session.
-		this._proxy.$disposeLanguageRuntime(this.handle);
+		if (this._connection) {
+			this._connection.proxy.$disposeLanguageRuntime(this._connection.handle);
+		}
+		this.disconnect();
 	}
 }
 
@@ -2701,7 +2788,8 @@ export class MainThreadLanguageRuntime
 		}
 
 		// Check each session that is still running and emit an exit event for it
-		// so we can clean it up properly on the front end.
+		// so we can clean it up properly on the front end. Every session then
+		// loses its connection; one that is restored later reconnects.
 		this._sessions.forEach((session) => {
 			if (session.getRuntimeState() !== RuntimeState.Exited) {
 				session.markExited();
@@ -2714,6 +2802,7 @@ export class MainThreadLanguageRuntime
 				};
 				session.emitExit(exit);
 			}
+			session.disconnect();
 		});
 
 		// Dispose any remaining picker contributions
@@ -2775,23 +2864,31 @@ export class MainThreadLanguageRuntime
 	}
 
 	/**
-	 * Restores (prepares for reconnection to) a new language runtime session.
+	 * Restores (prepares for reconnection to) a language runtime session. An
+	 * existing session object is connected to this extension host and
+	 * returned, rather than replaced.
 	 */
 	async restoreSession(
 		runtimeMetadata: ILanguageRuntimeMetadata,
 		sessionMetadata: IRuntimeSessionMetadata,
-		sessionName: string
+		sessionName: string,
+		existingSession?: ILanguageRuntimeSession
 	):
 		Promise<ILanguageRuntimeSession> {
 
 		const initialState = await this._proxy.$restoreLanguageRuntimeSession(runtimeMetadata,
 			sessionMetadata, sessionName);
-		const session = this.createSessionAdapter(initialState, runtimeMetadata, sessionMetadata);
-		// A session restored again, as when it resumes with another
-		// interpreter, replaces its adapter.
-		for (const [handle, existing] of this._sessions) {
-			if (existing.sessionId === sessionMetadata.sessionId) {
-				this._sessions.delete(handle);
+		let session: ExtHostLanguageRuntimeSessionAdapter;
+		if (existingSession instanceof ExtHostLanguageRuntimeSessionAdapter) {
+			session = existingSession;
+			session.reconnect(this._proxy, initialState);
+		} else {
+			session = this.createSessionAdapter(initialState, runtimeMetadata, sessionMetadata);
+			// A session restored for another interpreter replaces its adapter.
+			for (const [handle, existing] of this._sessions) {
+				if (existing.sessionId === sessionMetadata.sessionId) {
+					this._sessions.delete(handle);
+				}
 			}
 		}
 		this._sessions.set(initialState.handle, session);

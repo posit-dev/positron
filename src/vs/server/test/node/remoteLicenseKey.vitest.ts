@@ -178,8 +178,8 @@ describe('validateLicenseFile', () => {
 		async licenseHash => {
 			const licPath = writeTempLicense('-----BEGIN RSTUDIO LICENSE-----\nabc123\n-----END RSTUDIO LICENSE-----\n');
 			try {
-				const result = await validateLicenseFile('any-token', licPath, async () => ({ valid: true, licensee: 'Acme University', licenseHash }));
-				expect(result).toEqual({ valid: true, licensee: 'Acme University', kind: 'academic', licenseHash });
+				const result = await validateLicenseFile('any-token', licPath, async () => ({ valid: true, licensee: 'University of Potatoes', licenseHash }));
+				expect(result).toEqual({ valid: true, licensee: 'University of Potatoes', kind: 'academic', licenseHash });
 			} finally {
 				fs.unlinkSync(licPath);
 			}
@@ -267,8 +267,8 @@ describe('validateLicenseKey', () => {
 		'marks a local .lic license academic, carrying licenseHash %s',
 		async licenseHash => {
 			await withCleanLicenseEnv(async () => {
-				const result = await validateLicenseKey('some-token', createServerArgs(), async () => ({ valid: true, licensee: 'Acme University', licenseHash }));
-				expect(result).toEqual({ valid: true, licensee: 'Acme University', kind: 'academic', licenseHash });
+				const result = await validateLicenseKey('some-token', createServerArgs(), async () => ({ valid: true, licensee: 'University of Potatoes', licenseHash }));
+				expect(result).toEqual({ valid: true, licensee: 'University of Potatoes', kind: 'academic', licenseHash });
 			});
 		});
 
@@ -280,12 +280,12 @@ describe('validateLicenseKey', () => {
 			process.env.POSITRON_LICENSE_KEY = JSON.stringify({
 				connection_token: 'some-token',
 				issuer: 'JupyterHub',
-				licensee: 'Acme University',
+				licensee: 'University of Potatoes',
 				timestamp: new Date().toISOString(),
 				signature: 'bm90LWEtcmVhbC1zaWduYXR1cmU=',
 			});
-			const result = await validateLicenseKey('some-token', createServerArgs(), async () => ({ valid: true, licensee: 'Acme University' }));
-			expect(result).toEqual({ valid: true, licensee: 'Acme University', kind: 'academic' });
+			const result = await validateLicenseKey('some-token', createServerArgs(), async () => ({ valid: true, licensee: 'University of Potatoes' }));
+			expect(result).toEqual({ valid: true, licensee: 'University of Potatoes', kind: 'academic' });
 		});
 	});
 
@@ -318,6 +318,105 @@ describe('validateLicenseKey', () => {
 			} finally {
 				spy.mockRestore();
 			}
+		});
+	});
+
+	describe('clearing the license env vars', () => {
+		// Child processes (extension host, terminals, kernel supervisor, kernels)
+		// inherit process.env, so the license token must be gone after validation.
+		const cleared = { POSITRON_LICENSE_KEY: undefined, POSITRON_LICENSE_KEY_FILE: undefined };
+
+		/** The license env vars that must not survive validation. */
+		function leftoverLicenseEnv(): Record<string, string | undefined> {
+			return {
+				POSITRON_LICENSE_KEY: process.env.POSITRON_LICENSE_KEY,
+				POSITRON_LICENSE_KEY_FILE: process.env.POSITRON_LICENSE_KEY_FILE,
+			};
+		}
+
+		/** Sets both license env vars to values that do not validate. */
+		function setInvalidLicenseEnv(): void {
+			process.env.POSITRON_LICENSE_KEY = 'not-valid-json{{{';
+			process.env.POSITRON_LICENSE_KEY_FILE = '/nonexistent/license-key';
+		}
+
+		it('clears the license env vars after an invalid key with no local license', async () => {
+			await withCleanLicenseEnv(async () => {
+				setInvalidLicenseEnv();
+				const result = await validateLicenseKey('some-token', createServerArgs(), async () => undefined);
+				expect({ valid: result.valid, env: leftoverLicenseEnv() }).toEqual({ valid: false, env: cleared });
+			});
+		});
+
+		it('clears the license env vars when the local .lic fallback licenses the session', async () => {
+			await withCleanLicenseEnv(async () => {
+				setInvalidLicenseEnv();
+				const result = await validateLicenseKey('some-token', createServerArgs(), async () => ({ valid: true, licensee: 'University of Potatoes' }));
+				expect({ valid: result.valid, env: leftoverLicenseEnv() }).toEqual({ valid: true, env: cleared });
+			});
+		});
+
+		it('clears the license env vars when only POSITRON_LICENSE_KEY_FILE is set', async () => {
+			await withCleanLicenseEnv(async () => {
+				process.env.POSITRON_LICENSE_KEY_FILE = '/nonexistent/license-key';
+				const result = await validateLicenseKey('some-token', createServerArgs(), async () => undefined);
+				expect({ valid: result.valid, env: leftoverLicenseEnv() }).toEqual({ valid: false, env: cleared });
+			});
+		});
+
+		it('clears the license env vars when a command-line license wins', async () => {
+			await withCleanLicenseEnv(async () => {
+				setInvalidLicenseEnv();
+				const args = { ...createServerArgs(), 'license-key': 'not-valid-json{{{' };
+				await validateLicenseKey('some-token', args, async () => undefined);
+				expect(leftoverLicenseEnv()).toEqual(cleared);
+			});
+		});
+
+		it('clears the license env vars in license manager mode', async () => {
+			await withCleanLicenseEnv(async () => {
+				setInvalidLicenseEnv();
+				process.env.POSITRON_LICENSE_MANAGER_PATH = '/nonexistent/license-manager-aws-sagemaker';
+				const result = await validateLicenseKey('some-token', createServerArgs());
+				expect({
+					valid: result.valid,
+					env: leftoverLicenseEnv(),
+					// createServer reads this again after validation, so it must stay.
+					managerPath: process.env.POSITRON_LICENSE_MANAGER_PATH,
+				}).toEqual({ valid: false, env: cleared, managerPath: '/nonexistent/license-manager-aws-sagemaker' });
+			});
+		});
+
+		it('still reads the license from POSITRON_LICENSE_KEY before clearing it', async () => {
+			await withCleanLicenseEnv(async () => {
+				process.env.POSITRON_LICENSE_KEY = JSON.stringify({
+					connection_token: 'other-token',
+					issuer: 'Posit Workbench',
+					licensee: 'Potatoes Are Delish!',
+					timestamp: new Date().toISOString(),
+					signature: 'bm90LWEtcmVhbC1zaWduYXR1cmU=',
+				});
+				const logs: string[] = [];
+				const errors: string[] = [];
+				const logSpy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
+					logs.push(args.map(String).join(' '));
+				});
+				const errorSpy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
+					errors.push(args.map(String).join(' '));
+				});
+				try {
+					const result = await validateLicenseKey('some-token', createServerArgs(), async () => undefined);
+					expect({
+						valid: result.valid,
+						checkedEnv: logs.some(l => l.includes('from the POSITRON_LICENSE_KEY environment variable')),
+						comparedToken: errors.some(e => e.includes('other-token')),
+						env: leftoverLicenseEnv(),
+					}).toEqual({ valid: false, checkedEnv: true, comparedToken: true, env: cleared });
+				} finally {
+					logSpy.mockRestore();
+					errorSpy.mockRestore();
+				}
+			});
 		});
 	});
 });

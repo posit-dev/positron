@@ -1,4 +1,4 @@
-# Local Positron & Workbench environment (`npm run pwb`)
+# Local Positron & Workbench environment (`pnpm run pwb`)
 
 Run Positron and Posit Workbench together on your machine, against versions you
 pick, in one command.
@@ -24,7 +24,7 @@ pick, in one command.
 
 2. Drop `workbench.lic` and `connect.lic` into `docker/environments/wb-local/`.
 3. Create `.env` from `.env.example`. Secrets are in 1Password.
-4. `npm run pwb`.
+4. `pnpm run pwb`.
 
 First run asks which Positron and Workbench you want, installs them, and brings
 the stack up. Open http://localhost:8787 and log in as `user1` and password as set in `WB_PASSWORD`.
@@ -35,13 +35,13 @@ Works on Windows x64 (the same amd64 packages CI installs). Run the commands fro
 PowerShell or Windows Terminal like anywhere else; the script itself executes
 under Git Bash, and you never need a Git Bash window.
 
-That last part is the one setup step. npm has to be pointed at Git Bash:
+That last part is the one setup step. pnpm has to be pointed at Git Bash:
 
 ```bash
-npm config set script-shell "C:\Program Files\Git\bin\bash.exe"
+pnpm config set scriptShell "C:\Program Files\Git\bin\bash.exe"
 ```
 
-Without it npm runs scripts through `cmd.exe`, where bare `bash` resolves to
+Without it pnpm runs scripts through `cmd.exe`, where bare `bash` resolves to
 `C:\Windows\System32\bash.exe` -- the WSL launcher -- so the script would run
 inside a Linux distro that typically has no reachable Docker daemon and no `gh`.
 It detects that case and tells you rather than failing obscurely.
@@ -49,7 +49,7 @@ It detects that case and tells you rather than failing obscurely.
 Two things behave differently than on macOS or Linux:
 
 - Prefer PowerShell or Windows Terminal over a mintty (Git Bash) window.
-  `npm run pwb -- shell` runs `docker exec -it`, and the `fzf` pickers both want
+  `pnpm run pwb shell` runs `docker exec -it`, and the `fzf` pickers both want
   a real Windows console; mintty is not one.
 - The license files must be LF, not CRLF. Connect refuses to parse a CRLF
   license and just answers 402 forever, and rstudio-server rejects one outright.
@@ -60,27 +60,28 @@ Two things behave differently than on macOS or Linux:
 
 | Command | What it does |
 | --- | --- |
-| `npm run pwb` | Bring the stack up. First run: pick versions and install. Already installed: (re)start and show status. Safe to re-run anytime. |
-| `npm run pwb -- --reinstall` | Re-run the pickers and reinstall, to switch Positron/Workbench versions. |
-| `npm run pwb -- --credentials=<type>` | Install with a managed data-source connection: `databricks`, `snowflake`, `azure`, or `aws`. See [Managed credentials](#managed-credentials). |
-| `npm run pwb -- --workbench=<release\|daily\|URL> --positron=<release\|daily\|TAG>` | Skip the version pickers. Required when there is no TTY (agents, CI, piped runs). See [Non-interactive runs](#non-interactive-runs). |
-| `npm run pwb -- --positron-build=<run\|file>` | Swap a Positron Workbench build from a GitHub Actions run, or a local tarball, in place of the official one. See [Testing a Positron build](#testing-a-positron-build). |
-| `npm run pwb -- --vsix=<file>` | Install an extension `.vsix` for `user1`. Repeatable. |
-| `npm run pwb -- --ttl N` | Set the auto-stop to N minutes; `--no-ttl` disables it. |
-| `npm run pwb -- status` | Containers, installed versions, and URLs. |
-| `npm run pwb -- logs [svc]` | Tail logs: `rserver` (default), `connect`, or a container name. |
-| `npm run pwb -- shell [svc]` | Open a shell in a container: `test` (default), `postgres`, or `connect`. |
-| `npm run pwb -- --os=<os>` | Host OS for the test container: `ubuntu24` (default), `rocky9` or `opensuse15`. |
-| `npm run pwb -- stop` | Pause the stack (containers stopped, volumes kept). |
-| `npm run pwb -- down` | Tear the stack down (removes containers and volumes). |
+| `pnpm run pwb` | Bring the stack up. First run: pick versions and install. Already installed: (re)start and show status. Safe to re-run anytime. |
+| `pnpm run pwb --reinstall` | Re-run the pickers and reinstall, to switch Positron/Workbench versions. |
+| `pnpm run pwb --credentials=<type>` | Install with a managed data-source connection: `databricks`, `snowflake`, `azure`, or `aws`. See [Managed credentials](#managed-credentials). |
+| `pnpm run pwb --workbench=<release\|daily\|URL> --positron=<release\|daily\|TAG>` | Skip the version pickers. Required when there is no TTY (agents, CI, piped runs). See [Non-interactive runs](#non-interactive-runs). |
+| `pnpm run pwb --positron-build=<run\|file>` | Swap a Positron Workbench build from a GitHub Actions run, or a local tarball, in place of the official one. See [Testing a Positron build](#testing-a-positron-build). |
+| `pnpm run pwb --vsix=<file>` | Install an extension `.vsix` for `user1`. Repeatable. |
+| `pnpm run pwb --ttl N` | Set the auto-stop to N minutes; `--no-ttl` disables it. |
+| `pnpm run pwb status` | Containers, installed versions, and URLs. |
+| `pnpm run pwb logs [svc]` | Tail logs: `rserver` (default), `connect`, or a container name. |
+| `pnpm run pwb shell [svc]` | Open a shell in a container: `test` (default), `postgres`, or `connect`. |
+| `pnpm run pwb --os=<os>` | Host OS for the test container: `ubuntu24` (default), `rocky9` or `opensuse15`. |
+| `pnpm run pwb --launcher=k8s` | Start each session as a pod in a local k3d cluster. See [Sessions in Kubernetes pods](#sessions-in-kubernetes-pods). |
+| `pnpm run pwb stop` | Pause the stack (containers stopped, volumes kept). |
+| `pnpm run pwb down` | Tear the stack down (removes containers and volumes). |
 
-`npm run pwb -- --help` prints the same reference in your terminal.
+`pnpm run pwb --help` prints the same reference in your terminal.
 
 ## Auto-stop
 
 The stack stops itself after 60 minutes so a forgotten one doesn't sit there
 burning CPU (you're working in a browser, not the container, so it's easy to
-lose track). Each `npm run pwb` resets the timer, and it only stops the instance
+lose track). Each `pnpm run pwb` resets the timer, and it only stops the instance
 it was scheduled for, so a manual restart is never cut short. Change it with
 `--ttl N` or turn it off with `--no-ttl` (or set `WB_TTL_MINUTES`).
 
@@ -100,10 +101,10 @@ job, or a piped run. Name the builds up front instead and both pickers are
 skipped:
 
 ```bash
-npm run pwb -- --workbench=daily --positron=release
-npm run pwb -- --reinstall --workbench=daily --positron=daily
+pnpm run pwb --workbench=daily --positron=release
+pnpm run pwb --reinstall --workbench=daily --positron=daily
 # pin exact builds
-npm run pwb -- --workbench=https://dl.dailies.rstudio.com/.../rstudio-workbench-...deb --positron=2026.08.0-304
+pnpm run pwb --workbench=https://dl.dailies.rstudio.com/.../rstudio-workbench-...deb --positron=2026.08.0-304
 ```
 
 `release` or `daily` resolves that channel's current build; anything else is used
@@ -121,8 +122,8 @@ test fails on a missing UI element rather than anything real.
 To try a branch in Workbench, swap its build in over the official Positron:
 
 ```bash
-npm run pwb -- --positron-build=<run ID or run URL>
-npm run pwb -- --positron-build=path/to/positron-workbench-linux-x64-branch.tar.gz
+pnpm run pwb --positron-build=<run ID or run URL>
+pnpm run pwb --positron-build=path/to/positron-workbench-linux-x64-branch.tar.gz
 ```
 
 Workbench runs a separate flavor of Positron, the `vscode-reh-web-pwb-linux-<arch>`
@@ -198,8 +199,8 @@ imply `@:workbench-stable`, which varies the Workbench version rather than the
 OS.
 
 ```bash
-npm run pwb -- --os=rocky9     --workbench=daily --positron=daily
-npm run pwb -- --os=opensuse15 --workbench=daily --positron=daily
+pnpm run pwb --os=rocky9     --workbench=daily --positron=daily
+pnpm run pwb --os=opensuse15 --workbench=daily --positron=daily
 ```
 
 The OSes differ in more than the base image, and all of it is handled for you.
@@ -222,7 +223,7 @@ which `supervisorctl` finds without `-c`:
 ```bash
 docker exec test sudo supervisorctl status
 docker exec test sudo supervisorctl restart rstudio-server   # what the CI action and the enforced-settings test do
-docker exec test sudo supervisorctl start all                # what `npm run pwb` does after a container stop/start
+docker exec test sudo supervisorctl start all                # what `pnpm run pwb` does after a container stop/start
 ```
 
 Restarting `rstudio-launcher` also ends every running session, so restart
@@ -246,9 +247,48 @@ reinstalls**; the run tells you when it is about to do that. Only one stack runs
 at a time locally either way, because the compose file pins `container_name` and
 fixed host ports.
 
-Once a stack exists, a bare `npm run pwb` **stays on whatever OS it already is**,
+Once a stack exists, a bare `pnpm run pwb` **stays on whatever OS it already is**,
 so resuming a Rocky stack doesn't silently rebuild it as Ubuntu. Pass `--os`
 (or set `WB_OS`) to move it deliberately.
+
+## Sessions in Kubernetes pods
+
+By default, Workbench starts each Positron session as a process in the `test` container (the Local launcher). With `--launcher=k8s`, Workbench starts each session as a pod in a single-node Kubernetes cluster (the Kubernetes launcher). Workbench itself stays in the `test` container.
+
+```bash
+pnpm run pwb --launcher=k8s --workbench=daily --positron=daily
+```
+
+Prerequisite: [k3d](https://k3d.io) on the host (`brew install k3d`). The host does not need `kubectl`: the cluster node has it.
+
+What the flag adds to the stack:
+
+- A k3d cluster named `wb-k8s`, on the Docker network of the compose stack. Its one node is the container `k3d-wb-k8s-server-0`.
+- Two Docker volumes that the `test` container and the cluster node both mount: `wb-local-home` at `/home` and `wb-local-rstudio-server` at `/usr/lib/rstudio-server`. Each pod mounts the same two paths. Thus a pod has the same home directories, the same Workbench session components, and the same Positron build as the `test` container. The Positron commit in the pod always matches the commit of the browser client, because both come from the same files.
+- A session image, `wb-local/session:<tag>`. It is the image of the `test` container with one change (`chmod 711 /root`), so the session user can use the Python installations under `/root`. The script builds the image and loads it into the cluster. The first load takes about 3 minutes.
+- The namespace `positron-sessions`, with a service account for the launcher ([k8s-launcher.yaml](k8s-launcher.yaml)).
+- The launcher configuration in `/etc/rstudio` of the `test` container ([configure-k8s-launcher.sh](configure-k8s-launcher.sh)).
+
+To see the session pods:
+
+```bash
+docker exec k3d-wb-k8s-server-0 kubectl -n positron-sessions get pods
+```
+
+To run the e2e tests that have the `@:workbench-k8s` tag:
+
+```bash
+pnpm exec playwright test --project e2e-workbench --grep '@:workbench-k8s' --workers 1
+```
+
+Limits:
+
+- A pod resolves the names `postgres`, `connect` and `test` to the addresses that these containers had when the script created the cluster. If a container gets a new address later, delete the cluster (`pnpm run pwb down`) and start again.
+- A test that changes the machine of the session with `docker exec test` changes the `test` container, not the pod.
+- Only `--os=ubuntu24` is tested.
+- A change of launcher mode or of the `test` container image (`--os`, or a new default image tag) recreates the `test` container. The script then also deletes the cluster and the two volumes, so Workbench and Positron get reinstalled and the session image is loaded again. When a stack exists, `pnpm run pwb` without the flag keeps the launcher mode of that stack. `WB_LAUNCHER=k8s` in `.env` has the same effect as the flag.
+
+`pnpm run pwb stop` also stops the cluster, and `pnpm run pwb down` deletes it.
 
 ## Managed credentials
 
@@ -271,7 +311,7 @@ install; re-run with `--reinstall --credentials=<type>` to switch.
    stored in 1Password / GitHub secrets) are accepted as aliases.
 2. Install with the flag:
    ```bash
-   npm run pwb -- --credentials=snowflake
+   pnpm run pwb --credentials=snowflake
    ```
    The install fails fast if the chosen provider's variables are unset.
 
@@ -308,9 +348,9 @@ The Redshift workgroup that the e2e test connects to is private. The machine tha
 
   That is the Workbench launcher giving up on a session that is still running,
   not a Positron failure. It happened with Workbench `2026.10.0-daily+140` and
-  was gone in `+190`. A bare `npm run pwb` resumes whatever Workbench was installed
+  was gone in `+190`. A bare `pnpm run pwb` resumes whatever Workbench was installed
   and never updates it, so reinstall with a current one:
-  `npm run pwb -- --reinstall --workbench=daily --positron=daily` (then re-apply
+  `pnpm run pwb --reinstall --workbench=daily --positron=daily` (then re-apply
   any `--positron-build`).
 - **A custom build's sessions exit right away**, and the session output
   (`/var/lib/rstudio-launcher/Local/output/user1/*.stderr`) says

@@ -9,6 +9,7 @@ import * as path from 'path';
 import * as positron from 'positron';
 import * as vscode from 'vscode';
 import { azurePostgresEndpoint } from './azureClouds.js';
+import { ConnectionStringProblem, findConnectionStringProblem, findLocalSocketDirectory, redactConnectionString, toPostgresUrl, withDefaultUser, withLocalSocketHost } from './libpqDefaults.js';
 import { PostgreSQLConnection } from './postgresqlConnection.js';
 import { PostgresDataExplorerRpcHandler } from './postgresqlDataExplorerRpcHandler.js';
 import { azureTokenProvider, cachedAzureTokenFailure, isWorkbenchAzureAvailable } from './workbenchCredentials.js';
@@ -109,8 +110,9 @@ const CERT_MECHANISM_ID = 'clientCert';
 
 /**
  * The id of the connection-string mechanism. The user pastes a single libpq connection string (URL
- * or key=value DSN), which is handed to the client verbatim. Used both in the driver's mechanism list
- * and in the connect/generate switches, so they stay in sync.
+ * or keyword/value settings), which is converted to the URL form that pg reads, with libpq's
+ * meaning (see libpqDefaults.ts). Used both in the driver's mechanism list and in the
+ * connect/generate switches, so they stay in sync.
  */
 const CONNECTION_STRING_MECHANISM_ID = 'connectionString';
 
@@ -258,7 +260,7 @@ function connectionStringParam(): positron.DataConnectionParameter {
 		// rather than plain settings.
 		id: 'connectionString',
 		label: vscode.l10n.t('Connection String'),
-		description: vscode.l10n.t('The connection string (URL) from your database provider.'),
+		description: vscode.l10n.t('The connection string from your database provider: a URL that starts with postgresql://, or keyword=value settings such as host=localhost dbname=mydb.'),
 		type: positron.DataConnectionParameterType.String,
 		secret: true,
 		// Render in plaintext so the user can read back the string they paste. It still goes to
@@ -413,7 +415,7 @@ function renderDbiCode(fields: PostgresConnectionFields): positron.ConnectionCod
  * Returns undefined for connections psqlODBC cannot express, rather than emitting a directive that
  * silently connects somewhere else:
  *
- * - No host means the local-server mechanism's Unix domain socket. Omitting `Servername` does not
+ * - No host, or a host that is a directory path, means a Unix domain socket. Omitting `Servername` does not
  *   produce a socket connection; psqlODBC falls back to TCP on localhost, which is a different
  *   server with different authentication.
  * - Any of the certificate paths are libpq keywords. psqlODBC accepts `sslmode` but not
@@ -424,7 +426,7 @@ function renderDbiCode(fields: PostgresConnectionFields): positron.ConnectionCod
  */
 function renderGgsqlCode(fields: PostgresConnectionFields): positron.ConnectionCodeVariant | undefined {
 	// An Entra ID token cannot be fetched from inside an ODBC connection string either.
-	if (!fields.host || fields.sslrootcert || fields.sslcert || fields.sslkey || fields.entraResource) {
+	if (!fields.host || fields.host.startsWith('/') || fields.sslrootcert || fields.sslcert || fields.sslkey || fields.entraResource) {
 		return undefined;
 	}
 	const dsn = buildOdbcConnectionString([
@@ -444,6 +446,39 @@ function renderGgsqlCode(fields: PostgresConnectionFields): positron.ConnectionC
 		label: 'ggsql',
 		code: `-- @connect: odbc://${dsn}`,
 	};
+}
+
+/** The languages that the driver can generate connection code for. */
+const SUPPORTED_LANGUAGE_IDS = ['python', 'r', 'ggsql'];
+
+/**
+ * Returns the languages that Connect With offers for a connection, leaving out ggsql when
+ * renderGgsqlCode cannot express the connection as an ODBC string: no host or a socket-directory host
+ * (always for Local Server), certificate files (always for a client certificate), or a token (always
+ * for Workbench Entra ID). The parameters have no secrets, which these checks do not need. A
+ * connection string is secret, so it is not available here, and ggsql stays offered for it.
+ */
+export function postgresqlConnectionLanguageIds(mechanismId: string, params: positron.DataConnectionParameterValues): string[] {
+	let fields: PostgresConnectionFields | undefined;
+	switch (mechanismId) {
+		case PASSWORD_MECHANISM_ID:
+			fields = passwordConnectionFields(params);
+			break;
+		case LOCAL_SERVER_MECHANISM_ID:
+			fields = localServerConnectionFields(params);
+			break;
+		case CERT_MECHANISM_ID:
+			fields = certConnectionFields(params);
+			break;
+		case ENTRA_MECHANISM_ID:
+			fields = entraConnectionFields(params);
+			break;
+		default:
+			return SUPPORTED_LANGUAGE_IDS;
+	}
+	return fields && renderGgsqlCode(fields)
+		? SUPPORTED_LANGUAGE_IDS
+		: SUPPORTED_LANGUAGE_IDS.filter(languageId => languageId !== 'ggsql');
 }
 
 /**
@@ -585,67 +620,41 @@ function certConnectionFields(params: positron.DataConnectionParameterValues): P
 }
 
 /**
- * Parses a libpq URL connection string into normalized fields so the same renderers can generate
- * code for it. Only the URL form (postgresql:// or postgres://) is understood; key=value DSN strings
- * return undefined (they are still handed to the client verbatim at connect time, but cannot be
- * turned into structured code). A missing database is allowed (the connection targets the whole
- * server). Returns undefined when the string does not parse or is not a PostgreSQL URL.
+ * Parses a connection string into normalized fields so the same renderers can generate code for it.
+ * A libpq keyword/value string is first converted to a URL, as at connect time. The host, port, user
+ * and password can be in the URL or in its query parameters; a query parameter wins, as it does in
+ * pg. The database is decoded with decodeURI, as pg decodes it, so the code names the database that
+ * the pane browses. A missing database is allowed (the connection targets the whole server). Returns
+ * undefined when the string is not a PostgreSQL connection string, or holds an escape that does not
+ * decode.
  */
 function parseConnectionString(connectionString: string): PostgresConnectionFields | undefined {
+	const postgresUrl = toPostgresUrl(connectionString);
 	let url: URL;
+	let database: string;
+	let user: string | undefined;
+	let password: string | undefined;
 	try {
-		url = new URL(connectionString);
+		url = new URL(postgresUrl ?? '');
+		database = decodeURI(url.pathname.replace(/^\//, ''));
+		user = url.username ? decodeURIComponent(url.username) : undefined;
+		password = url.password ? decodeURIComponent(url.password) : undefined;
 	} catch {
 		return undefined;
 	}
-	if (url.protocol !== 'postgresql:' && url.protocol !== 'postgres:') {
-		return undefined;
-	}
-	const database = decodeURIComponent(url.pathname.replace(/^\//, ''));
+	const query = (name: string) => url.searchParams.get(name) || undefined;
+	const port = query('port') ?? url.port;
 	return {
-		host: url.hostname || undefined,
-		port: url.port ? Number(url.port) : undefined,
-		user: url.username ? decodeURIComponent(url.username) : undefined,
-		password: url.password ? decodeURIComponent(url.password) : undefined,
+		host: query('host') ?? (url.hostname || undefined),
+		port: port ? Number(port) : undefined,
+		user: query('user') ?? user,
+		password: query('password') ?? password,
 		database: database || undefined,
 		sslmode: url.searchParams.get('sslmode') ?? undefined,
 		sslrootcert: url.searchParams.get('sslrootcert') ?? undefined,
 		sslcert: url.searchParams.get('sslcert') ?? undefined,
 		sslkey: url.searchParams.get('sslkey') ?? undefined,
 	};
-}
-
-/** The mask substituted for a password when redacting a connection string for display. */
-const REDACTED_PASSWORD = '****';
-
-/**
- * Produces a display-safe form of a connection string by masking the embedded password, used as the
- * field placeholder when editing an existing connection-string connection. Handles the URL form
- * (postgresql://user:password@host/db) by parsing and re-serializing with the password masked, and
- * the key=value DSN form (password=secret) by masking the password value in place. Returns the input
- * unchanged when no password is present.
- */
-function redactConnectionString(connectionString: string): string {
-	// URL form: mask the password component, then re-serialize. Re-encoding is acceptable here since
-	// the result is only ever shown as a read-only placeholder, never used to connect.
-	try {
-		const url = new URL(connectionString);
-		if (url.protocol === 'postgresql:' || url.protocol === 'postgres:') {
-			if (!url.password) {
-				return connectionString;
-			}
-			url.password = REDACTED_PASSWORD;
-			return url.toString();
-		}
-	} catch {
-		// Not a URL; fall through to DSN handling.
-	}
-
-	// key=value DSN form: mask the value of any password / pgpassword key, preserving the rest.
-	return connectionString.replace(
-		/\b(password|pgpassword)(\s*=\s*)('[^']*'|"[^"]*"|\S+)/gi,
-		`$1$2${REDACTED_PASSWORD}`
-	);
 }
 
 // --- Connect-time validators ---
@@ -678,6 +687,20 @@ function requireAzureEndpoint(params: positron.DataConnectionParameterValues): {
 	return { host: endpoint.host, port, resource: endpoint.resource };
 }
 
+/** The error message for a connection string that cannot be used. */
+function connectionStringProblemMessage(problem: ConnectionStringProblem): string {
+	switch (problem.kind) {
+		case 'unknownKeyword':
+			return vscode.l10n.t("The connection string has a setting that PostgreSQL does not recognize: {0}. Enter a URL that starts with postgresql://, or keyword=value settings such as host=localhost dbname=mydb.", problem.keyword);
+		case 'unsupportedKeyword':
+			return vscode.l10n.t("The connection string uses {0}, which PostgreSQL connections in Positron do not support. Remove {0} and try again.", problem.keyword);
+		case 'multipleHosts':
+			return vscode.l10n.t("The connection string names more than one host or port. Enter only one host and one port.");
+		case 'syntax':
+			return vscode.l10n.t("The connection string is not valid. Enter a URL that starts with postgresql://, or keyword=value settings such as host=localhost dbname=mydb.");
+	}
+}
+
 /**
  * Creates the PostgreSQL DataConnectionDriver.
  * @param context The extension context, used to locate the icon asset.
@@ -707,7 +730,8 @@ export function createPostgreSQLDriver(
 
 	// Example socket directory shown as a placeholder. The default location is platform-specific:
 	// Debian/Ubuntu use /var/run/postgresql, while macOS (Homebrew, Postgres.app) and most other
-	// builds use /tmp. This is only an example; leaving the field blank uses libpq's compiled-in default.
+	// builds use /tmp. This is only an example; leaving the field blank looks for the socket in the
+	// default locations of both (see findLocalSocketDirectory).
 	const exampleSocketDirectory = process.platform === 'darwin' ? '/tmp' : '/var/run/postgresql';
 
 	// Local-server mechanism: connect over a local Unix domain socket as the operating system account,
@@ -745,12 +769,12 @@ export function createPostgreSQLDriver(
 		],
 	};
 
-	// Connection-string mechanism: paste a single libpq URL or DSN. Handed to the client verbatim, so
-	// it works over TCP or a local socket and is available on all platforms.
+	// Connection-string mechanism: paste a single libpq URL or keyword/value string. It works over TCP
+	// or a local socket and is available on all platforms.
 	const connectionStringMechanism: positron.DataConnectionMechanism = {
 		id: CONNECTION_STRING_MECHANISM_ID,
 		label: vscode.l10n.t('Connection String'),
-		description: vscode.l10n.t('Connect by pasting a connection string (URL) from your database provider.'),
+		description: vscode.l10n.t('Connect by pasting a connection string from your database provider.'),
 		parameters: [connectionStringParam()],
 	};
 
@@ -803,8 +827,11 @@ export function createPostgreSQLDriver(
 		name: 'PostgreSQL',
 		description: vscode.l10n.t('Connect to a PostgreSQL database server'),
 		iconSvg,
-		supportedLanguageIds: ['python', 'r', 'ggsql'],
+		supportedLanguageIds: SUPPORTED_LANGUAGE_IDS,
 		mechanisms,
+		async getSupportedLanguageIds(mechanismId: string, params: positron.DataConnectionParameterValues): Promise<string[]> {
+			return postgresqlConnectionLanguageIds(mechanismId, params);
+		},
 		async connect(mechanismId: string, params: positron.DataConnectionParameterValues): Promise<positron.DataConnection> {
 			switch (mechanismId) {
 				case PASSWORD_MECHANISM_ID: {
@@ -834,12 +861,18 @@ export function createPostgreSQLDriver(
 				case LOCAL_SERVER_MECHANISM_ID: {
 					// Nothing is required: a blank database targets the whole server (so databases become
 					// the top-level nodes), a blank user defaults to the operating system account, and a
-					// blank socket directory lets pg use its default.
+					// blank socket directory is found in the default socket locations. If PGHOST is set,
+					// or no socket accepts a connection, the host stays undefined and pg uses PGHOST or TCP on
+					// localhost (a server in a container, for example, often has no local socket).
+					let socketDirectory = isNonEmptyString(params.socketDirectory) ? params.socketDirectory : undefined;
+					if (!socketDirectory && !process.env.PGHOST) {
+						socketDirectory = await findLocalSocketDirectory(Number(process.env.PGPORT) || 5432);
+					}
 
 					// Create the connection. No password, port, or SSL: this mechanism is local-socket only.
 					const connection = new PostgreSQLConnection({
 						kind: 'fields',
-						host: isNonEmptyString(params.socketDirectory) ? params.socketDirectory : undefined,
+						host: socketDirectory,
 						user: isNonEmptyString(params.user) ? params.user : os.userInfo().username,
 						database: isNonEmptyString(params.database) ? params.database : undefined,
 					}, dataExplorerHandler, logger);
@@ -908,11 +941,20 @@ export function createPostgreSQLDriver(
 					return connection;
 				}
 				case CONNECTION_STRING_MECHANISM_ID: {
-					// The connection string is the only parameter and is handed to the client verbatim.
-					const connectionString = params.connectionString;
-					if (!isNonEmptyString(connectionString)) {
+					// The connection string is the only parameter. pg parses only URLs, so a libpq
+					// keyword/value string is converted to a URL first.
+					if (!isNonEmptyString(params.connectionString)) {
 						throw new Error(vscode.l10n.t('Connection string is required'));
 					}
+					const problem = findConnectionStringProblem(params.connectionString);
+					const postgresUrl = toPostgresUrl(params.connectionString);
+					if (problem || !postgresUrl) {
+						throw new Error(connectionStringProblemMessage(problem ?? { kind: 'syntax' }));
+					}
+
+					// With no host, libpq uses the local socket; pg would use TCP on localhost. With no
+					// user, libpq uses the operating system account; pg would use the USER variable.
+					const connectionString = withDefaultUser(await withLocalSocketHost(postgresUrl));
 
 					// Create the connection.
 					const connection = new PostgreSQLConnection({ kind: 'connectionString', connectionString }, dataExplorerHandler, logger);

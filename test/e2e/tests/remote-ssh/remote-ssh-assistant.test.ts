@@ -50,14 +50,11 @@ test.describe('Remote SSH: Posit Assistant', {
 		// Update the remote host's Posit Assistant to the latest dev build before
 		// sign-in, as the other Assistant suites do. The install lands on the remote
 		// server, and the reload that applies it reconnects the SSH window.
-		const reloaded = await sshWorkbench.positAssistant.checkForDevBuildUpdate(
+		await sshWorkbench.positAssistant.checkForDevBuildUpdate(
 			settings,
 			sshWorkbench.quickaccess,
-			{ waitForReady: false, writeSetting: false },
+			{ waitForReady: false, writeSetting: false, afterReload: () => waitForRemoteReconnect(sshWin) },
 		);
-		if (reloaded) {
-			await waitForRemoteReconnect(sshWin);
-		}
 
 		await sshWorkbench.providerManager.loginModelProvider('anthropic');
 

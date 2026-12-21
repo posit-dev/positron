@@ -71,6 +71,58 @@ async function readNumericFile(path: string): Promise<number | undefined> {
 }
 
 /**
+ * Parse a single value from the contents of a cgroup `memory.stat` file.
+ * Each line of the file has the form "<key> <value>".
+ * Returns undefined if the key is not present or its value cannot be parsed.
+ */
+export function parseCgroupMemoryStat(content: string, key: string): number | undefined {
+	for (const line of content.split('\n')) {
+		const [name, value] = line.trim().split(/\s+/);
+		if (name === key) {
+			const parsed = parseInt(value, 10);
+			return isNaN(parsed) ? undefined : parsed;
+		}
+	}
+	return undefined;
+}
+
+/**
+ * Read a single value from a cgroup `memory.stat` file.
+ * Returns undefined if the file cannot be read or does not contain the key.
+ */
+async function readCgroupMemoryStat(path: string, key: string): Promise<number | undefined> {
+	try {
+		const content = await fs.readFile(path, 'utf8');
+		return parseCgroupMemoryStat(content, key);
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Compute free memory in a cgroup from its limit and usage.
+ *
+ * The cgroup usage counter (memory.current in v2, memory.usage_in_bytes in
+ * v1) includes page cache. Inactive file pages are reclaimed by the kernel
+ * before the limit is enforced, so they are not real memory pressure.
+ * Subtracting them gives the working set, the same figure that `docker stats`
+ * and the Kubernetes `container_memory_working_set_bytes` metric report.
+ *
+ * @param limit The cgroup memory limit, in bytes.
+ * @param usage The cgroup memory usage, in bytes, including page cache.
+ * @param inactiveFile The inactive file cache, in bytes, or undefined if it
+ *   could not be read (in which case usage is used as-is).
+ * @returns The free memory, in bytes.
+ */
+export function computeCgroupFreeMemory(limit: number, usage: number, inactiveFile: number | undefined): number {
+	let workingSet = usage;
+	if (inactiveFile !== undefined && inactiveFile > 0) {
+		workingSet = Math.max(0, usage - inactiveFile);
+	}
+	return Math.max(0, limit - workingSet);
+}
+
+/**
  * Parse the output of macOS `vm_stat` to compute available memory.
  *
  * On macOS, os.freemem() only reports "free" pages (completely unused),
@@ -148,18 +200,20 @@ export async function getSystemMemory(): Promise<{ total: number; free: number }
 			const limit = await readNumericFile('/sys/fs/cgroup/memory.max');
 			const current = await readNumericFile('/sys/fs/cgroup/memory.current');
 			if (limit !== undefined && current !== undefined) {
+				const inactiveFile = await readCgroupMemoryStat('/sys/fs/cgroup/memory.stat', 'inactive_file');
 				return {
 					total: limit,
-					free: Math.max(0, limit - current),
+					free: computeCgroupFreeMemory(limit, current, inactiveFile),
 				};
 			}
 		} else if (version === CgroupVersion.V1) {
 			const limit = await readNumericFile('/sys/fs/cgroup/memory/memory.limit_in_bytes');
 			const usage = await readNumericFile('/sys/fs/cgroup/memory/memory.usage_in_bytes');
 			if (limit !== undefined && usage !== undefined && limit < CGROUP_V1_UNLIMITED_THRESHOLD) {
+				const inactiveFile = await readCgroupMemoryStat('/sys/fs/cgroup/memory/memory.stat', 'total_inactive_file');
 				return {
 					total: limit,
-					free: Math.max(0, limit - usage),
+					free: computeCgroupFreeMemory(limit, usage, inactiveFile),
 				};
 			}
 		}

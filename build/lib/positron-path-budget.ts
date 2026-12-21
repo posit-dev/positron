@@ -109,7 +109,7 @@ export const EXTENSION_FILE_COUNT_BUDGETS: ReadonlyMap<string, number> = new Map
 	['positron-pdf-server', 450], // 403
 	['node_modules', 345], // 312, with the shared DuckDB runtime (#14265)
 	['markdown-language-features', 205], // 186
-	['mermaid-markdown-features', 275], // 240 (1.143 merge: code-split Mermaid webviews)
+	['mermaid-markdown-features', 140], // 128 (1.149 merge: the webviews share one webview-out folder)
 	['theme-modern-icons', 140], // 121
 ]);
 

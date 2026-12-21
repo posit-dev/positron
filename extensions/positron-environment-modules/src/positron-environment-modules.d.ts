@@ -157,6 +157,7 @@ export interface EnvironmentModulesApi {
 	/**
 	 * Capture the environment variables contributed by loading a set of modules,
 	 * as a set of actions that can be applied to a terminal's environment.
+	 * Returns none if they are too large to apply to terminals.
 	 */
 	captureEnvironmentVariables(modules: string[]): Promise<CapturedEnvironmentVariable[]>;
 

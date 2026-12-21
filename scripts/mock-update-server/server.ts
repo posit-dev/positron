@@ -35,7 +35,7 @@ function parseArgs(argv: string[]): { port: number; version?: string; commit?: s
 			case '--version': args.version = value; i++; break;
 			case '--commit': args.commit = value; i++; break;
 			case '--help':
-				console.log('Usage: npm run mock-update-server -- [--port N] [--version 2026.09.0-2] [--commit abc1234]');
+				console.log('Usage: pnpm run mock-update-server [--port N] [--version 2026.09.0-2] [--commit abc1234]');
 				process.exit(0);
 		}
 	}

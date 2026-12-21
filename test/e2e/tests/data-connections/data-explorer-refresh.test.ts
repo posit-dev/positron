@@ -57,7 +57,7 @@ function sampleRow(i: number): string {
 // the driver through the extension host, and the filter is re-applied to the rebuilt view. The
 // rebuild, sort and filter remapping, and failure paths have unit tests.
 test.describe('Data Explorer - Refresh from a Data Connection', {
-	tag: [tags.WEB, tags.WIN, tags.CONNECTIONS, tags.DATA_EXPLORER, tags.WORKBENCH]
+	tag: [tags.WEB, tags.WIN, tags.CONNECTIONS, tags.DATA_EXPLORER, tags.WORKBENCH, tags.WORKBENCH_K8S]
 }, () => {
 	let databaseFileName: string;
 	let databaseFile: string;

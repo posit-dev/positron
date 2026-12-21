@@ -7,6 +7,8 @@ import { readFileSync } from 'fs';
 import type { Client } from 'pg';
 import * as positron from 'positron';
 import { ConnectionOptions } from 'tls';
+import * as vscode from 'vscode';
+import { findDefaultRootCertificate, findMissingRootCertificate, toUrlDatabasePath, withLibpqSslModes, withoutPreferredSsl } from './libpqDefaults.js';
 import { PostgreSQLClient } from './postgresqlClient.js';
 import { createDatabasesGroupNode, createSchemasGroupNode, IPostgresConnectionHost } from './postgresqlNodes.js';
 import { IPostgresDataExplorerHost, POSTGRESQL_DATA_EXPLORER_PROVIDER_ID } from './postgresqlDataExplorerRpcHandler.js';
@@ -62,7 +64,8 @@ export interface PostgreSQLFieldConfig {
  * discriminant makes the two mutually exclusive by construction.
  */
 export type PostgreSQLConnectionConfig =
-	// A libpq connection string (URL or key=value DSN), handed to the pg client as-is.
+	// A PostgreSQL URL, handed to the pg client. The driver converts a libpq keyword/value string to
+	// this form first (see toPostgresUrl), because pg parses only URLs.
 	| { kind: 'connectionString'; connectionString: string }
 	| ({ kind: 'fields' } & PostgreSQLFieldConfig);
 
@@ -91,53 +94,32 @@ function buildSslConfig(config: PostgreSQLFieldConfig): boolean | ConnectionOpti
 }
 
 /**
- * Determines whether a libpq connection string names a database. The URL form
- * (postgresql://host/dbname) carries the database in the path; the key=value DSN form carries it in a
- * `dbname` or `database` key. When neither is present the connection targets the whole server, so
- * databases are browsable as the top-level nodes.
+ * Determines whether a PostgreSQL URL names a database, in its path (postgresql://host/dbname), which
+ * is where pg reads it. When it names none, the connection targets the whole server, so databases are
+ * browsable as the top-level nodes.
  */
 function connectionStringHasDatabase(connectionString: string): boolean {
 	try {
-		const url = new URL(connectionString);
-		if (url.protocol === 'postgresql:' || url.protocol === 'postgres:') {
-			return url.pathname.replace(/^\//, '').length > 0;
-		}
+		return new URL(connectionString).pathname.replace(/^\//, '').length > 0;
 	} catch {
-		// Not a URL; fall through to DSN handling.
+		return false;
 	}
-	// key=value DSN form: look for a non-empty dbname / database value.
-	return /\b(?:dbname|database)\s*=\s*(?:'[^']+'|"[^"]+"|\S+)/i.test(connectionString);
 }
 
 /**
- * Returns a copy of a libpq connection string scoped to the given database, used to build a
- * per-database client in server mode. Rewrites the path of a URL-form string, or replaces/appends the
- * `dbname` key of a key=value DSN string.
+ * Returns a copy of a PostgreSQL URL scoped to the given database, used to build a per-database client
+ * in server mode.
  */
 function withConnectionStringDatabase(connectionString: string, database: string): string {
-	try {
-		const url = new URL(connectionString);
-		if (url.protocol === 'postgresql:' || url.protocol === 'postgres:') {
-			url.pathname = `/${encodeURIComponent(database)}`;
-			return url.toString();
-		}
-	} catch {
-		// Not a URL; fall through to DSN handling.
-	}
-	// key=value DSN form: replace an existing dbname/database key, or append one if none is present.
-	if (/\b(?:dbname|database)\s*=/i.test(connectionString)) {
-		return connectionString.replace(
-			/\b(?:dbname|database)(\s*=\s*)(?:'[^']*'|"[^"]*"|\S+)/i,
-			`dbname$1'${database.replace(/'/g, '\\\'')}'`
-		);
-	}
-	return `${connectionString} dbname='${database.replace(/'/g, '\\\'')}'`;
+	const url = new URL(connectionString);
+	url.pathname = toUrlDatabasePath(database);
+	return url.toString();
 }
 
 /**
  * Builds the underlying pg client from the connection config, optionally scoped to a specific
- * database. A connection string is parsed and applied by the pg client itself (including SSL);
- * otherwise the client is built from the individual fields. TCP keepalive is enabled so an idle
+ * database. A connection string is parsed and applied by the pg client itself (including SSL, with
+ * libpq's meaning of `sslmode`); otherwise the client is built from the individual fields. TCP keepalive is enabled so an idle
  * socket stays warm and a dead peer is detected quickly.
  *
  * pg is imported here rather than at the top of the module so that loading it is paid for by the
@@ -160,7 +142,9 @@ export async function buildPgClient(config: PostgreSQLConnectionConfig, database
 		const connectionString = database !== undefined
 			? withConnectionStringDatabase(config.connectionString, database)
 			: config.connectionString;
-		return new Client({ connectionString, ...keepAlive });
+		// libpq's default CA file is looked up for each client, as libpq does on each connect.
+		const defaultRootCertificate = await findDefaultRootCertificate();
+		return new Client({ connectionString: withLibpqSslModes(connectionString, defaultRootCertificate), ...keepAlive });
 	}
 	return new Client({
 		host: config.host,
@@ -175,16 +159,21 @@ export async function buildPgClient(config: PostgreSQLConnectionConfig, database
 
 /**
  * Describes what a connection targets, for error messages and logging. A connection string is
- * never shown, because it can embed a password; a socket-directory host (or no host) means a
- * local-socket connection; otherwise the host:port is reported.
+ * never shown, because it can embed a password. With no host, pg uses PGHOST, or else TCP on
+ * localhost (the local-server mechanism leaves the host out when no local socket accepts a
+ * connection). A socket-directory host means a local-socket connection; otherwise the host:port is
+ * reported.
+ * @param env The environment, for PGHOST and PGPORT. Overridden in tests.
  */
-export function connectionTarget(config: PostgreSQLConnectionConfig): string {
+export function connectionTarget(config: PostgreSQLConnectionConfig, env: NodeJS.ProcessEnv = process.env): string {
 	if (config.kind === 'connectionString') {
 		return 'the server in the connection string';
-	} else if (config.host && !config.host.startsWith('/')) {
-		return `${config.host}:${config.port ?? 5432}`;
 	}
-	return 'the local socket';
+	const host = config.host || env.PGHOST || 'localhost';
+	if (host.startsWith('/')) {
+		return 'the local socket';
+	}
+	return `${host}:${config.port ?? (Number(env.PGPORT) || 5432)}`;
 }
 
 /**
@@ -252,10 +241,17 @@ export class PostgreSQLConnection implements positron.DataConnection, IPostgresC
 	/**
 	 * Builds a reconnecting client, optionally scoped to a specific database (used to create
 	 * per-database clients in server mode). The returned wrapper rebuilds its underlying pg client from
-	 * the same config on reconnect.
+	 * the same config on reconnect. A connection string with `sslmode=prefer` also gets a factory
+	 * without SSL, used when the server refuses SSL.
 	 */
 	private _buildClient(database?: string): PostgreSQLClient {
-		return new PostgreSQLClient(() => buildPgClient(this._config, database));
+		const config = this._config;
+		const plaintext = config.kind === 'connectionString' ? withoutPreferredSsl(config.connectionString) : undefined;
+		return new PostgreSQLClient(() => buildPgClient(config, database), {
+			createPlaintextPgClient: plaintext !== undefined
+				? () => buildPgClient({ kind: 'connectionString', connectionString: plaintext }, database)
+				: undefined,
+		});
 	}
 
 	/**
@@ -281,13 +277,13 @@ export class PostgreSQLConnection implements positron.DataConnection, IPostgresC
 					return;
 				} catch (fallbackErr: any) {
 					this._client = null;
-					const error = this._connectError(fallbackErr);
+					const error = await this._connectError(fallbackErr);
 					this._logger?.error(error.message);
 					throw error;
 				}
 			}
 			this._client = null;
-			const error = this._connectError(err);
+			const error = await this._connectError(err);
 			this._logger?.error(error.message);
 			throw error;
 		}
@@ -299,10 +295,17 @@ export class PostgreSQLConnection implements positron.DataConnection, IPostgresC
 	 * to via connectionTarget(). Only the first line of the underlying engine error is interpolated:
 	 * node-postgres normally keeps the failing statement in a separate field rather than in `message`,
 	 * but that is a library convention, not a guarantee, and the Data Explorer inlines the user's
-	 * filter and search values into SQL rather than binding parameters.
+	 * filter and search values into SQL rather than binding parameters. A server certificate that did
+	 * not verify because `sslmode=verify-ca` had no CA file gets libpq's advice in place of Node's.
 	 */
-	private _connectError(err: any): Error {
-		return new Error(`Failed to connect to PostgreSQL at ${connectionTarget(this._config)}: ${firstLineOf(err)}`);
+	private async _connectError(err: any): Promise<Error> {
+		const rootCertificate = this._config.kind === 'connectionString'
+			? await findMissingRootCertificate(this._config.connectionString, err)
+			: undefined;
+		const detail = rootCertificate
+			? vscode.l10n.t("The server certificate did not verify ({0}). sslmode=verify-ca needs the CA certificate of the server: save it as {1}, or set sslrootcert in the connection string.", err.code, rootCertificate)
+			: firstLineOf(err);
+		return new Error(`Failed to connect to PostgreSQL at ${connectionTarget(this._config)}: ${detail}`);
 	}
 
 	/**

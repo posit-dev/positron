@@ -1,5 +1,5 @@
 {
-	// Type-checks the src/ Vitest files (`npm run test:positron:check-ts`).
+	// Type-checks the src/ Vitest files (`pnpm run test:positron:check-ts`).
 	// Extends the main src tsconfig but adds Vitest global types. Does NOT
 	// affect the main build. Listed in the root tsconfig.json so editors use it.
 	//
@@ -21,7 +21,6 @@
 			"@webgpu/types",
 			"semver",
 			"trusted-types",
-			"winreg",
 			"wicg-file-system-access",
 			"vitest/globals"
 		]

@@ -696,29 +696,7 @@ export class PositronConsoleService extends Disposable implements IPositronConso
 				return;
 			}
 
-			/**
-			 * Reuse an instance for the same runtime if we have one. This needs to happen when
-			 * the extension host is disconnected and we have disconnected sessions that need to be
-			 * restored.
-			 *
-			 * NOTE: This logic for re-using a console instance has issues!
-			 * - If a user attempts to start a session for a specific console instance there is no
-			 * gaurantee the session will be attached to that console instance.
-			 * - If a user attempts to create a new console session while there is a console instance
-			 * whose session has exited, that console instance will be repurposed instead of creating
-			 * a new one. This is problematic because the user's intention was to creat a new console
-			 * instance with a new session.
-			 */
-			const positronConsoleInstance = this._positronConsoleInstancesBySessionId.get(e.session.sessionId);
-
-			if (positronConsoleInstance) {
-				this._positronConsoleInstancesBySessionId.delete(positronConsoleInstance.sessionId);
-				positronConsoleInstance.attachRuntimeSession(e.session, attachMode);
-				this._positronConsoleInstancesBySessionId.set(e.session.sessionId, positronConsoleInstance);
-			} else {
-				// Create a new Positron console instance if we don't have a console instance we can reuse
-				this.startPositronConsoleInstance(e.session, attachMode, e.activate);
-			}
+			this.startPositronConsoleInstance(e.session, attachMode, e.activate);
 		}));
 
 		// Register the onDidFailStartRuntime event handler so we activate the new Positron console instance when the runtime starts up.
@@ -2444,8 +2422,8 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	 * @param executionId An optional ID that can be used to identify the execution
 	 *   (e.g. for tracking execution history). If not provided, one will be assigned.
 	 * @param executionMetadata Optional metadata to pass to the language runtime.
-	 * @param preserveActiveTab Whether plots from this execution, including from each
-	 *   statement it's split into, should avoid switching the active tab. Requires `executionId`.
+	 * @param preserveActiveTab Whether plots from this execution should avoid switching
+	 *   the active tab. Requires `executionId`.
 	 */
 	async enqueueCode(code: string,
 		attribution: IConsoleCodeAttribution,
@@ -2623,9 +2601,13 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 							return false;
 						}
 
-						// Invalid, or all whitespace: execute the whole text so
-						// the interpreter surfaces any error / echoes a prompt.
-						if (fragments.invalid || fragments.fragments.length === 0) {
+						// Execute the whole text when it's invalid or all
+						// whitespace, so the interpreter surfaces any error or
+						// echoes a prompt, and when the caller has an execution
+						// ID, because the caller tracks that one execution to
+						// its end.
+						if (fragments.invalid || fragments.fragments.length === 0 ||
+							pendingExecutionId !== undefined) {
 							executeWhole();
 							return true;
 						}
@@ -2640,9 +2622,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 							attribution,
 							effectiveMode,
 							errorBehavior ?? RuntimeErrorBehavior.Continue,
-							pendingExecutionId,
-							executionMetadata,
-							preserveActiveTab
+							executionMetadata
 						);
 						return true;
 					}
@@ -3147,7 +3127,6 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 			attribution,
 			RuntimeCodeExecutionMode.Interactive,
 			RuntimeErrorBehavior.Continue,
-			undefined,
 			undefined
 		);
 		return CodeSubmissionResult.Executed;
@@ -3164,18 +3143,14 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	 * @param attribution The attribution describing the source of the code.
 	 * @param mode The execution mode.
 	 * @param errorBehavior The error behavior.
-	 * @param executionId The execution ID for the first fragment, if any.
 	 * @param executionMetadata Metadata to associate with the executions.
-	 * @param preserveActiveTab Whether the fragments' executions preserve the active tab.
 	 */
 	private executeVerifiedFragments(
 		fragments: IInputBoundaryFragment[],
 		attribution: IConsoleCodeAttribution,
 		mode: RuntimeCodeExecutionMode,
 		errorBehavior: RuntimeErrorBehavior,
-		executionId: string | undefined,
-		executionMetadata: Record<string, unknown> | undefined,
-		preserveActiveTab?: boolean
+		executionMetadata: Record<string, unknown> | undefined
 	): void {
 		const [first, ...rest] = fragments;
 		void this.doExecuteCode(
@@ -3183,19 +3158,14 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 			this.attributeFragment(attribution, first),
 			mode,
 			errorBehavior,
-			executionId,
+			undefined,
 			executionMetadata
 		);
 		for (const fragment of rest) {
-			let fragmentExecutionId: string | undefined;
-			if (preserveActiveTab) {
-				fragmentExecutionId = `${POSITRON_CONSOLE_EXEC_PREFIX}-${generateUuid()}`;
-				this.rememberPreserveActiveTabExecution(fragmentExecutionId);
-			}
 			this.addPendingInput(
 				fragment.code,
 				this.attributeFragment(attribution, fragment),
-				fragmentExecutionId,
+				undefined,
 				mode,
 				errorBehavior,
 				executionMetadata,
@@ -3317,10 +3287,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 					this.emitStartRuntimeItems(attachMode);
 				}
 			} else {
-				// It's the same one, but it isn't attached. Reattach it. Note
-				// that even though the IDs match we may still need to update
-				// our reference to the session object (it changes during e.g.
-				// extension host restarts)
+				// It's the same one, but it isn't attached. Reattach it.
 				this.attachRuntime(session, attachMode);
 			}
 			return;
@@ -4729,7 +4696,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 			return;
 		}
 		const attribution = this._submittingAttribution ??
-			{ source: CodeAttributionSource.Interactive };
+		{ source: CodeAttributionSource.Interactive };
 		this._runtimeItemSubmittingInput = new RuntimeItemPendingInput(
 			generateUuid(),
 			this._session?.dynState.inputPrompt ?? '',

@@ -51,7 +51,7 @@ test.describe('Plots', { tag: [tags.PLOTS, tags.EDITOR] }, () => {
 		});
 
 		test('Python - Verify basic plot functionality - Dynamic Plot', {
-			tag: [tags.WEB, tags.WIN, tags.CRITICAL, tags.WORKBENCH, tags.JUPYTER]
+			tag: [tags.WEB, tags.WIN, tags.CRITICAL, tags.WORKBENCH, tags.WORKBENCH_K8S, tags.JUPYTER]
 		}, async function ({ app, logger, headless, hotKeys }, testInfo) {
 			// modified snippet from https://www.geeksforgeeks.org/python-pandas-dataframe/
 			logger.log('Sending code to console');
@@ -405,7 +405,7 @@ test.describe('Plots', { tag: [tags.PLOTS, tags.EDITOR] }, () => {
 		});
 
 		test('R - Verify basic plot functionality', {
-			tag: [tags.WEB, tags.WIN, tags.CRITICAL, tags.WORKBENCH, tags.JUPYTER]
+			tag: [tags.WEB, tags.WIN, tags.CRITICAL, tags.WORKBENCH, tags.WORKBENCH_K8S, tags.JUPYTER]
 		}, async function ({ app, logger, headless, hotKeys }, testInfo) {
 			logger.log('Sending code to console');
 			await app.workbench.console.executeCode('R', rBasicPlot);
@@ -616,7 +616,14 @@ async function verifyPlotInNewWindow(app: Application, language: 'Python' | 'R',
 		await plots.waitForCurrentPlot();
 	});
 	await test.step('Open plot in new window', async () => {
-		await plots.openPlotIn('new window');
+		const [newWindow] = await Promise.all([
+			app.code.driver.currentPage.context().waitForEvent('page'),
+			plots.openPlotIn('new window')
+		]);
+		await newWindow.waitForLoadState('load');
+		// While an auxiliary window is open, the workbench treats it as the active
+		// window, so the command palette would open there instead of in the main window.
+		await newWindow.close();
 		await app.workbench.layouts.enterLayout('stacked');
 	});
 }

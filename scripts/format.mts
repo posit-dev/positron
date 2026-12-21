@@ -5,9 +5,9 @@
 
 import fs from 'fs';
 import path from 'path';
-import * as formatter from '../build/lib/formatter.ts';
+import { Formatter } from '../build/lib/formatter.ts';
 
-function formatFile(filePath: string): boolean {
+async function formatFile(formatter: Formatter, filePath: string): Promise<boolean> {
 	try {
 		const resolvedPath = path.resolve(filePath);
 
@@ -17,7 +17,7 @@ function formatFile(filePath: string): boolean {
 		}
 
 		const content = fs.readFileSync(resolvedPath, 'utf8');
-		const formatted = formatter.format(resolvedPath, content);
+		const formatted = await formatter.format(resolvedPath, content);
 		fs.writeFileSync(resolvedPath, formatted);
 
 		console.log(`Formatted: ${filePath}`);
@@ -40,10 +40,15 @@ if (args.length === 0) {
 
 let allSuccessful = true;
 
-for (const filePath of args) {
-	if (!formatFile(filePath)) {
-		allSuccessful = false;
+const formatter = await Formatter.start();
+try {
+	for (const filePath of args) {
+		if (!await formatFile(formatter, filePath)) {
+			allSuccessful = false;
+		}
 	}
+} finally {
+	await formatter.dispose();
 }
 
 if (!allSuccessful) {

@@ -14,10 +14,10 @@
   "scripts": {
     "compile": "tsc -p tsconfig.json",
     "watch": "tsc -w -p tsconfig.json",
-    "prepare": "npm run compile"
+    "prepare": "pnpm run compile"
   },
   "devDependencies": {
-    "positron-data-explorer-protocol": "file:../positron-data-explorer-protocol",
+    "positron-data-explorer-protocol": "workspace:*",
     "typescript": "^4.5.5"
   }
 }

@@ -2164,6 +2164,15 @@ export class Kernel extends KernelBase {
 	}
 
 	/**
+	 * Verify: The kernel that started on its own when the notebook opened has
+	 * finished booting and is idle. Checks status only, not the version, since
+	 * the auto-picked interpreter varies by machine.
+	 */
+	async expectAutoStartedKernelToBeReady(): Promise<void> {
+		await this.expectStatusToBe('idle', KERNEL_START_TIMEOUT);
+	}
+
+	/**
 	 * Verify: Kernel menu contains expected items.
 	 * @param menuItemStates - Array of expected menu item states.
 	 */

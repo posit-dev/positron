@@ -20,7 +20,7 @@ const BROWSE_HTML_FILE = [
 ].join('; ');
 
 test.describe('browseURL', {
-	tag: [tags.WORKBENCH, tags.ARK],
+	tag: [tags.WORKBENCH, tags.WORKBENCH_K8S, tags.ARK],
 }, () => {
 
 	// Regression test for #10893: on Workbench, browseURL() of a local file used to hand the

@@ -7,22 +7,40 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildKnownIssuesBrief, closingRefs, duplicateTarget, extractSummary, fetchRefs, formatSearch, formatView, knownFixLines, knownIssueOutcomes, loadIssueRefs, openedLabel, pageIssueRefs, rateLimitWait, readIssueRefs, referencedNumbers, toIssue } from './known-issues.mjs';
+import { buildKnownIssuesBrief, closingRefs, fetchKnownIssues, issueRef, siblingRefs, duplicateTarget, extractSummary, fetchRefs, formatSearch, formatView, knownFixLines, knownIssueOutcomes, loadIssueRefs, openedLabel, pageIssueRefs, rateLimitWait, readIssueRefs, referencedNumbers, toIssue } from './known-issues.mjs';
 import { parseLedger } from './shared/ledger.mjs';
 import { withTmpDir } from './shared/tmp-dirs.mjs';
 
-test('closingRefs reads the keywords for the work a PR does, for this repo only', () => {
+test('closingRefs reads the keywords for the work a PR does, for this repo and positron-builds only', () => {
 	const body = [
 		'Fixes #12, #13 and #14',
 		'closes posit-dev/positron#20',
 		'Resolved: https://github.com/posit-dev/positron/issues/30',
 		'fixes other/repo#40',
+		'Fixes https://github.com/posit-dev/positron-builds/issues/1614',
 		'Related to #50',
 		'This prefixes #60',
 		'Addresses #70 for R.',
 		'Implements #71, part of #72, towards #73',
 	].join('\n');
-	assert.deepEqual(closingRefs(body).sort((a, b) => a - b), [12, 13, 14, 20, 30, 70, 71]);
+	assert.deepEqual(closingRefs(body).sort((a, b) => a - b), [12, 13, 14, 20, 30, 70, 71, 1614]);
+});
+
+test('siblingRefs follows closing refs to positron-builds; a ref that names its repo beats a bare #N', () => {
+	const builds = 'posit-dev/positron-builds';
+	// The bare #1614 in the repro note means the builds issue the fix names.
+	assert.deepEqual([...siblingRefs('Fixes posit-dev/positron-builds#1614. See #1614 for the repro.')], [[1614, builds]]);
+	assert.deepEqual(closingRefs('Fixes posit-dev/positron-builds#1614. See #1614 for the repro.'), [1614]);
+	// A markdown link is its URL, not its text.
+	assert.deepEqual([...siblingRefs('Fixes [#1614](https://github.com/posit-dev/positron-builds/issues/1614)')], [[1614, builds]]);
+	assert.deepEqual(referencedNumbers('See [#1614](https://github.com/posit-dev/positron-builds/issues/1614)'), []);
+	// A link to a page that is not an issue or PR keeps the #N in its text.
+	assert.deepEqual(referencedNumbers('Race from [#15172](https://github.com/posit-dev/positron/blob/main/src/x.ts#L10)'), [15172]);
+	// A sibling issue or PR the body only mentions is not followed.
+	assert.deepEqual([...siblingRefs('Pairs with posit-dev/positron-builds#1615 and https://github.com/posit-dev/positron-builds/pull/1616')], []);
+	// Named in both repos: this repo wins.
+	assert.deepEqual([...siblingRefs('Fixes posit-dev/positron-builds#7 and posit-dev/positron#7')], []);
+	assert.deepEqual([...siblingRefs('Fixes #9, other/repo#10')], []);
 });
 
 test('formatSearch lists issues and PRs with their state, quotes titles, and says when nothing matched', () => {
@@ -276,4 +294,36 @@ test('fetchRefs reads the close comment only for an issue closed as not planned 
 	const refs = await fetchRefs([4492, 4600, 4338], 'posit-dev/positron', { auth: '' });
 	assert.deepEqual(refs.map(r => [r.number, r.duplicateOf]), [[4492, 4338], [4600, undefined], [4338, undefined]]);
 	assert.deepEqual(asked.filter(p => p.includes('/comments')), ['/repos/posit-dev/positron/issues/4492/comments?per_page=100&page=1']);
+});
+
+test('fetchKnownIssues reads a positron-builds fix from positron-builds, over a positron issue with its number', async t => {
+	const asked = [];
+	t.mock.method(globalThis, 'fetch', async url => {
+		const path = new URL(url).pathname;
+		asked.push(path);
+		const body = path === '/repos/posit-dev/positron/pulls/17905' ? { number: 17905, body: 'Fixes https://github.com/posit-dev/positron-builds/issues/1614. See #1614.' }
+			: path === '/search/issues' ? { items: [{ number: 1614, state: 'open', title: 'An old positron issue', html_url: 'https://github.com/posit-dev/positron/issues/1614' }] }
+				: { number: 1614, state: 'open', title: 'envVars.txt', html_url: 'https://github.com/posit-dev/positron-builds/issues/1614' };
+		return { ok: true, json: async () => body, text: async () => '' };
+	});
+	const { issues } = await fetchKnownIssues(17905, 'posit-dev/positron', { auth: '' });
+	assert.ok(asked.includes('/repos/posit-dev/positron-builds/issues/1614'));
+	assert.deepEqual(issues.map(i => [i.number, i.relation, i.title]), [[1614, 'fixes', 'envVars.txt']]);
+	assert.equal(issueRef(issues[0]), 'posit-dev/positron-builds#1614');
+	assert.match(buildKnownIssuesBrief({ issues }), /- #1614 \(open, in posit-dev\/positron-builds\): "envVars.txt"/);
+	assert.equal(issueRef({ number: 12, url: 'https://github.com/posit-dev/positron/issues/12' }), '#12');
+});
+
+test('fetchKnownIssues leaves out a positron-builds fix it cannot read, not a positron issue with its number', async t => {
+	t.mock.method(globalThis, 'fetch', async url => {
+		const path = new URL(url).pathname;
+		const body = path === '/repos/posit-dev/positron/pulls/17905' ? { number: 17905, body: 'Fixes posit-dev/positron-builds#1614' }
+			: path === '/search/issues' ? { items: [{ number: 1614, state: 'open', title: 'An old positron issue', html_url: 'https://github.com/posit-dev/positron/issues/1614' }] }
+				: null;
+		return body ? { ok: true, json: async () => body, text: async () => '' } : { ok: false, status: 404, statusText: 'Not Found', headers: new Headers(), text: async () => '' };
+	});
+	t.mock.method(console, 'warn', () => { });
+	const { issues } = await fetchKnownIssues(17905, 'posit-dev/positron', { auth: '' });
+	assert.deepEqual(issues, []);
+	assert.match(console.warn.mock.calls[0].arguments[0], /skipped posit-dev\/positron-builds#1614: GET .*: 404/);
 });

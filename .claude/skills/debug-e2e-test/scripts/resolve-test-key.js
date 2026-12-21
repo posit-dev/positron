@@ -201,7 +201,7 @@ function listEntries() {
 		if (!fs.existsSync(cli)) {
 			return { error: 'Could not list Playwright tests: no local Playwright in this checkout, so there is nothing to list with. Install dependencies (or run from a checkout that has them); test-key resolution is the only step that needs them.' };
 		}
-		return { error: 'Could not list Playwright tests. Run `npx playwright test --list` to see the underlying error (a spec that fails to import breaks listing for the whole suite).' };
+		return { error: 'Could not list Playwright tests. Run `pnpm exec playwright test --list` to see the underlying error (a spec that fails to import breaks listing for the whole suite).' };
 	}
 	try {
 		return { entries: flattenListJson(JSON.parse(res.stdout), repoRoot()) };

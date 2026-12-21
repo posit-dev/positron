@@ -18,6 +18,7 @@ import { resolveModuleInterpreter } from './environment-resolver.js';
 import { manageEnvironmentsCommand } from './manage-environments-command.js';
 import { listAvailableModules } from './module-listing.js';
 import { log, getOutputChannel, getLogBuffer } from './logger.js';
+import { MAX_SHELL_INTEGRATION_BYTES, largestShellIntegrationPayload } from './env-capture.js';
 
 class EnvironmentModulesApiImpl implements EnvironmentModulesApi {
 	private _onDidChangeConfiguration = new vscode.EventEmitter<void>();
@@ -184,6 +185,15 @@ class EnvironmentModulesApiImpl implements EnvironmentModulesApi {
 		// Ensure the module system (and its init script path) has been detected.
 		const systemInfo = await this.getModuleSystemInfo();
 		const captured = await captureModuleEnvironment(modules, systemInfo.initPath);
+		const payload = largestShellIntegrationPayload(captured);
+		if (payload > MAX_SHELL_INTEGRATION_BYTES) {
+			log.warn(
+				`The environment from modules [${modules.join(', ')}] is too large to apply to ` +
+				`terminals (${payload} bytes for one shell integration variable, limit ` +
+				`${MAX_SHELL_INTEGRATION_BYTES}). Run 'module load' in the terminal instead.`
+			);
+			return [];
+		}
 		log.info(
 			`Captured ${captured.length} environment variable(s) from modules [${modules.join(', ')}]: ` +
 			captured.map(v => `${v.name} (${v.action})`).join(', ')

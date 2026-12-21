@@ -21,7 +21,7 @@ Analyzes GitHub issues and PRs to generate verification guides for manual QA tes
 
 ## Execution Mode
 
-**CRITICAL: Run non-interactively without prompts.**
+Run without prompting the user:
 
 - **Never use `AskUserQuestion`** - Always write to `.claude/skills/positron-qa-verify/output/`
 - **Version detection is best-effort** - If it fails, use empty values silently

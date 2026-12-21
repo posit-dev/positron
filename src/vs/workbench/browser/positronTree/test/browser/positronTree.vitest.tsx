@@ -419,6 +419,73 @@ describe('PositronTreeInstance', () => {
 		}).toEqual({ expanded: false, loadedChildren: false });
 	});
 
+	it('toggling a node in the error state retries through expand', async () => {
+		// Subclasses hook expand() (Data Connections reports the failure there), so the retry
+		// must reach it as a first expand does.
+		vi.spyOn(console, 'error').mockImplementation(() => { });
+		const expanded: string[] = [];
+		class RecordingTree extends PositronTreeInstance<DemoNode> {
+			override async expand(id: string): Promise<void> {
+				expanded.push(id);
+				await super.expand(id);
+			}
+		}
+
+		const getChildren = vi.fn<(node: TreeNode<DemoNode>) => Promise<readonly TreeNode<DemoNode>[]>>()
+			.mockRejectedValueOnce(new Error('boom'))
+			.mockResolvedValue([leaf('r0.0')]);
+		const tree = new RecordingTree({
+			rowHeight: ROW_HEIGHT,
+			indentWidth: INDENT_WIDTH,
+			getRoots: async () => [branch('r0')],
+			getChildren,
+			renderNode: visible => <span>{visible.node.data.label}</span>,
+		});
+		store.add(tree);
+		await tree.refresh();
+		await tree.expand('r0');
+
+		await tree.toggle('r0');
+
+		expect({
+			expanded,
+			isExpanded: tree.isExpanded('r0'),
+			error: tree.getError('r0'),
+			fetches: getChildren.mock.calls.length,
+		}).toEqual({ expanded: ['r0', 'r0'], isExpanded: true, error: undefined, fetches: 2 });
+	});
+
+	it('toggling a node in the error state while it reloads waits for the reload instead of fetching again', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => { });
+		const pending = deferred<readonly TreeNode<DemoNode>[]>();
+		const getChildren = vi.fn<(node: TreeNode<DemoNode>) => Promise<readonly TreeNode<DemoNode>[]>>()
+			.mockRejectedValueOnce(new Error('boom'))
+			.mockReturnValueOnce(pending.promise);
+		const tree = new PositronTreeInstance<DemoNode>({
+			rowHeight: ROW_HEIGHT,
+			indentWidth: INDENT_WIDTH,
+			getRoots: async () => [branch('r0')],
+			getChildren,
+			renderNode: visible => <span>{visible.node.data.label}</span>,
+		});
+		store.add(tree);
+		await tree.refresh();
+		await tree.expand('r0');
+
+		// The node is in the error state and a reload of it is in flight when the user clicks.
+		const reload = tree.reload('r0');
+		const toggle = tree.toggle('r0');
+		pending.resolve([leaf('r0.0')]);
+		await Promise.all([reload, toggle]);
+
+		expect({
+			fetches: getChildren.mock.calls.length,
+			isExpanded: tree.isExpanded('r0'),
+			error: tree.getError('r0'),
+			children: tree.hasLoadedChildren('r0'),
+		}).toEqual({ fetches: 2, isExpanded: true, error: undefined, children: true });
+	});
+
 	it('reload caps how many getChildren calls run at once while restoring', async () => {
 		// A root with more expanded children than the concurrency cap, so the restore has to
 		// queue rather than fire them all at once.
@@ -929,6 +996,40 @@ describe('PositronTree keyboard navigation', () => {
 		// The cursor (focus) moved, but selection is left untouched -- the two stay independent.
 		expect(instance.getSelectedNode()).toBeUndefined();
 	});
+
+	it('Right arrow on a row in the error state fetches its children again', async () => {
+		// The instance logs the failure via console.error; silence it for a clean test run.
+		vi.spyOn(console, 'error').mockImplementation(() => { });
+		const user = userEvent.setup();
+		const getChildren = vi.fn<(node: TreeNode<DemoNode>) => Promise<readonly TreeNode<DemoNode>[]>>()
+			.mockRejectedValueOnce(new Error('boom'))
+			.mockResolvedValue([leaf('r0.0')]);
+		const instance = new PositronTreeInstance<DemoNode>({
+			rowHeight: ROW_HEIGHT,
+			indentWidth: INDENT_WIDTH,
+			getRoots: async () => [branch('r0')],
+			getChildren,
+			renderNode: visible => <span>{visible.node.data.label}</span>,
+		});
+		store.add(instance);
+		await instance.refresh();
+		await instance.expand('r0');
+
+		rtl.render(<PositronTree instance={instance} />);
+		await instance.setSize(VIEWPORT_WIDTH, TALL_VIEWPORT_HEIGHT);
+		screen.getByRole('grid').focus();
+		expect(instance.focusedId).toBe('r0');
+
+		await user.keyboard('{ArrowRight}');
+
+		await waitFor(() => {
+			expect({
+				fetches: getChildren.mock.calls.length,
+				error: instance.getError('r0'),
+				rows: instance.visibleNodes.map(visible => visible.node.id),
+			}).toEqual({ fetches: 2, error: undefined, rows: ['r0', 'r0.0'] });
+		});
+	});
 });
 
 describe('PositronTree rendering and loading states', () => {
@@ -1055,7 +1156,7 @@ describe('PositronTree rendering and loading states', () => {
 
 		await waitFor(() => {
 			const row = screen.getByText('r0').closest('.positron-tree-row');
-			// eslint-disable-next-line no-restricted-syntax -- the loading twisty has no accessible name; assert its state class
+			// eslint-disable-next-line eslint-js/no-restricted-syntax -- the loading twisty has no accessible name; assert its state class
 			expect(row?.querySelector('.positron-tree-twisty')).toHaveClass('positron-tree-twisty-loading');
 		});
 		expect(instance.isLoading('r0')).toBe(true);
@@ -1114,6 +1215,30 @@ describe('PositronTree rendering and loading states', () => {
 		const twisty = await screen.findByRole('button', { name: 'Expand' });
 		expect(twisty).toHaveClass('positron-tree-twisty-error');
 		expect(twisty).toHaveAttribute('title', 'boom');
+	});
+
+	it('fetches the children again on one click of the error affordance', async () => {
+		// The instance logs the failure via console.error; silence it for a clean test run.
+		vi.spyOn(console, 'error').mockImplementation(() => { });
+		const user = userEvent.setup();
+		const getChildren = vi.fn<(node: TreeNode<DemoNode>) => Promise<readonly TreeNode<DemoNode>[]>>()
+			.mockRejectedValueOnce(new Error('boom'))
+			.mockResolvedValue([leaf('r0.0')]);
+		const instance = makeTree(async () => [branch('r0')], getChildren);
+		await instance.refresh();
+		await instance.expand('r0');
+		rtl.render(<PositronTree instance={instance} />);
+
+		const twisty = await screen.findByRole('button', { name: 'Expand' });
+		expect(twisty).toHaveClass('positron-tree-twisty-error');
+
+		// One click retries the fetch, rather than collapsing the node first.
+		await user.click(twisty);
+
+		expect(await screen.findByText('r0.0')).toBeInTheDocument();
+		expect(getChildren).toHaveBeenCalledTimes(2);
+		expect(instance.isExpanded('r0')).toBe(true);
+		expect(instance.getError('r0')).toBeUndefined();
 	});
 });
 

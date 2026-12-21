@@ -91,6 +91,28 @@ test.describe('Welcome Page', { tag: [tags.WELCOME, tags.WEB] }, () => {
 		await welcome.expectHiddenSlideToBeInert('welcome');
 	});
 
+	test('Verify a walkthrough in a narrow editor opens at its title and shows the content of a selected step', async function ({ app, hotKeys, runCommand }) {
+		const { welcome } = app.workbench;
+		const previousSize = await app.code.driver.resizeWindow({ width: 1200, height: 800 });
+
+		try {
+			await welcome.expectPageToBeVisible();
+			// With the panel open, the editor in this window is too short to hold a step and its content.
+			await hotKeys.minimizeBottomPanel();
+			await openWalkthrough(app, runCommand);
+			await welcome.expectWalkthroughTitleInView('Migrating from VSCode to Positron');
+
+			await welcome.selectNextWalkthroughStepWithArrowKey('Get to know the Positron UI', 'Select a Python interpreter');
+			await welcome.expectWalkthroughStepContentInView('Interpreters are the Python runtimes');
+
+			await welcome.selectWalkthroughStep('Search built-in extensions');
+			await welcome.expectWalkthroughStepContentInView('Positron already includes several extensions');
+		} finally {
+			await hotKeys.restoreBottomPanel();
+			await app.code.driver.resizeWindow(previousSize);
+		}
+	});
+
 	test('Verify Tab does not reach a walkthrough opened earlier, which would shift the page', async function ({ app, hotKeys, runCommand }) {
 		const { welcome } = app.workbench;
 

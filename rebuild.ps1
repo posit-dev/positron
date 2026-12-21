@@ -22,12 +22,12 @@ if ($confirmation -notmatch '^[yY]') {
 }
 
 # Kill any running deemons.
-if (Test-Path node_modules\deemon) {
+if (Test-Path node_modules\@softwarenerd\deemon-ng) {
 	Write-Host "Killing build daemons..."
-	npm run kill-watch-client-transpiled
-	npm run kill-watch-clientd
-	npm run kill-watch-extensionsd
-	npm run kill-watch-e2ed
+	pnpm run kill-watch-client-transpiled
+	pnpm run kill-watch-clientd
+	pnpm run kill-watch-extensionsd
+	pnpm run kill-watch-e2ed
 }
 
 Write-Host "Cleaning up build artifacts..."
@@ -55,12 +55,12 @@ if (Test-Path extensions\positron-supervisor\resources\kallichore) {
 	Remove-Item -Recurse -Force extensions\positron-supervisor\resources\kallichore
 }
 
-# Run `npm install` to rebuild 'node_modules'.
+# Run `pnpm install` to rebuild 'node_modules'.
 Write-Host "Installing..."
-npm install
+pnpm install
 
-# Run 'npm install' for e2e tests.
+# Install the e2e tests' dependencies, a separate pnpm install root.
 Write-Host "Installing e2e test dependencies..."
-npm --prefix test/e2e install
+pnpm --dir test/e2e install
 
 Write-Host "Done"

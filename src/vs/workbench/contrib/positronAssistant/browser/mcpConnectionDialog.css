@@ -1,0 +1,115 @@
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (C) 2026 Posit Software, PBC. All rights reserved.
+ *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.mcp-connection {
+	display: flex;
+	gap: 12px;
+	flex-direction: column;
+	align-items: flex-start;
+}
+
+/*
+ * Method list beside the selected method's details. A fixed height, so switching to a method with
+ * a longer description or more code does not resize the dialog.
+ */
+.mcp-connection .body {
+	width: 100%;
+	height: 340px;
+	display: grid;
+	gap: 10px;
+	grid-template-columns: 170px minmax(0, 1fr);
+}
+
+/* The list, option, Copy button and code box styles come from codePreviewDialog.css. */
+.mcp-connection .method-list {
+	margin: 0;
+}
+
+.mcp-connection .method-header {
+	padding: 4px 8px;
+	font-weight: 600;
+}
+
+.mcp-connection .method-list-item {
+	position: relative;
+}
+
+/*
+ * The radio buttons are hidden from sight but stay in the page, so the list keeps the browser's
+ * radio group keyboard handling: one Tab stop, with the arrow keys moving the selection. The row's
+ * selected background shows which one is checked.
+ */
+.mcp-connection .method-radio {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+
+.mcp-connection .method-list-item:has(.method-radio:focus-visible) {
+	outline-offset: -1px;
+	outline: 1px solid var(--vscode-focusBorder);
+}
+
+.mcp-connection .details {
+	min-width: 0;
+	display: flex;
+	gap: 8px;
+	flex-direction: column;
+}
+
+.mcp-connection .code-header {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	justify-content: space-between;
+}
+
+.mcp-connection .code-title {
+	font-weight: 600;
+}
+
+.mcp-connection .copy {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+}
+
+.mcp-connection .copied {
+	color: var(--vscode-descriptionForeground);
+}
+
+.mcp-connection .warning {
+	color: var(--vscode-editorWarning-foreground);
+}
+
+.mcp-connection .code {
+	flex: 1;
+	min-height: 0;
+}
+
+.mcp-connection .learn-more {
+	padding: 0;
+	border: none;
+	cursor: pointer;
+	font: inherit;
+	background: none;
+	color: var(--vscode-textLink-foreground);
+}
+
+.mcp-connection .learn-more:hover {
+	text-decoration: underline;
+	color: var(--vscode-textLink-activeForeground);
+}
+
+.mcp-connection .learn-more:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: 2px;
+}

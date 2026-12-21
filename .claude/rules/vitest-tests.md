@@ -12,7 +12,7 @@ paths:
 
 # Positron Vitest Tests
 
-Vitest tests for Positron code (`*.vitest.ts` / `*.vitest.tsx`) run directly on your source files -- no build daemons, no compilation step, no waiting. Run `npx vitest <file>` for watch mode (re-runs on save) or `npx vitest run <file>` for a single pass.
+Vitest tests for Positron code (`*.vitest.ts` / `*.vitest.tsx`) run directly on your source files -- no build daemons, no compilation step, no waiting. Run `pnpm exec vitest <file>` for watch mode (re-runs on save) or `pnpm exec vitest run <file>` for a single pass.
 
 Most live in `src/vs/`. Tests under `extensions/` are also collected, with extra setup -- see [Tests inside `extensions/`](#tests-inside-extensions).
 
@@ -23,7 +23,7 @@ Most live in `src/vs/`. Tests under `extensions/` are also collected, with extra
 1. Copy `src/vs/platform/update/test/common/positronUpdateUtils.vitest.ts`
 2. Change the import to your function
 3. Change the assertions
-4. Run: `npx vitest run src/vs/path/to/yourTest.vitest.ts`
+4. Run: `pnpm exec vitest run src/vs/path/to/yourTest.vitest.ts`
 
 That's it. No builder, no services, no setup.
 
@@ -79,7 +79,7 @@ Without it, the test is compiled into `out/` and ships inside the extension, whe
 To confirm by hand instead, use a command, not eye inspection -- this fails silently:
 
 ```bash
-npx tsc -p extensions/<name> --listFilesOnly | grep vitest   # expect no output
+pnpm exec tsc -p extensions/<name> --listFilesOnly | grep vitest   # expect no output
 ls extensions/<name>/out | grep vitest                       # expect no output
 ```
 
@@ -99,7 +99,7 @@ Adding the alias is a shared-config change affecting every extension test, so ag
 
 **3. To read files from the test, use `__dirname`.** `import.meta.url` reads better but does not survive the type check in extensions that build as CommonJS (`TS1470`). `process.cwd()` is not the repo root: Vitest resolves `root` for module resolution but never changes the working directory, so a test using it passes from the repo root and fails from anywhere else.
 
-**4. Add a type-check config with the first test.** Vitest does not check types, so `npm run test:positron:check-ts` and the editor check them with a `tsconfig.vitest.json` in the extension:
+**4. Add a type-check config with the first test.** Vitest does not check types, so `pnpm run test:positron:check-ts` and the editor check them with a `tsconfig.vitest.json` in the extension:
 
 ```json
 {
@@ -111,7 +111,7 @@ Add its path to `references` in the root `tsconfig.json`. The editor uses that l
 
 `test/e2e` has a `tsconfig.vitest.json` too. Tests under `src/`, and the cross-extension guards at the top of `extensions/` (e.g. `serverDownloadUrl-copies.vitest.ts`), use `vitest.tsconfig.json` instead.
 
-Sharing code across extensions is possible through a local `file:` package, as `extensions/positron-data-explorer-protocol` does for about ten driver extensions; it costs a small `package.json` and `tsconfig.json` plus registration in `build/npm/dirs.ts`, `build/gulpfile.extensions.ts`, and `build/lib/extensions.ts`. When a helper is copied per extension instead, add a guard that the copies stay identical -- see `extensions/serverDownloadUrl-copies.vitest.ts`.
+Sharing code across extensions is possible through a local workspace package (a `workspace:*` dependency), as `extensions/positron-data-explorer-protocol` does for about ten driver extensions; it costs a small `package.json` and `tsconfig.json` plus registration in `pnpm-workspace.yaml`, `build/npm/dirs.ts`, `build/gulpfile.extensions.ts`, and `build/lib/extensions.ts`. When a helper is copied per extension instead, add a guard that the copies stay identical -- see `extensions/serverDownloadUrl-copies.vitest.ts`.
 
 ## The Builder
 
@@ -157,15 +157,15 @@ Positron-specific rules not covered by a public lint plugin. The `review-vitest-
 
 **Assertion style** (all `.vitest.*`): use `expect(x).to*(...)`, never `assert.ok` / `assert.equal` / `assert.strictEqual`.
 
-**RTL-specific rules** are enforced by `eslint-plugin-testing-library` (see `eslint.config.js` for the list). Run `npx eslint <file>` to see violations; [`vitest-rtl.md`](vitest-rtl.md) documents each pattern.
+**RTL-specific rules** are enforced by `eslint-plugin-testing-library` (see `eslint.config.js` for the list). Run `pnpm run oxlint <file>` to see violations; [`vitest-rtl.md`](vitest-rtl.md) documents each pattern.
 
 ## Run commands
 
-- `npx vitest run` -- run all
-- `npx vitest run <file>` -- run one file
-- `npx vitest --watch <file>` -- watch mode (re-runs on save; press `q` to quit, `h` for keyboard help)
-- `npx vitest run --coverage --coverage.include='**/sourceFile.tsx' <test-file>` -- scoped coverage
-- `npx vitest run --update <file>` -- accept new inline snapshots
+- `pnpm exec vitest run` -- run all
+- `pnpm exec vitest run <file>` -- run one file
+- `pnpm exec vitest --watch <file>` -- watch mode (re-runs on save; press `q` to quit, `h` for keyboard help)
+- `pnpm exec vitest run --coverage --coverage.include='**/sourceFile.tsx' <test-file>` -- scoped coverage
+- `pnpm exec vitest run --update <file>` -- accept new inline snapshots
 
 ## Reference
 

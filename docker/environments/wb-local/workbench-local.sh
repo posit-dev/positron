@@ -17,15 +17,24 @@ WB_SCRIPTS=(install-workbench.sh ensure-connect-token.sh positronDownload.sh get
 # service restart below. See wb_os_* in workbench-local-lib.sh.
 WB_OS="${WB_OS:-ubuntu24}"
 
-wb_compose() { docker compose -f "${COMPOSE_FILE}" "$@"; }
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/workbench-local-k8s.sh"
+
+wb_compose() {
+	if [ "$(wb_launcher_mode)" = k8s ]; then
+		docker compose -f "${COMPOSE_FILE}" -f "${WB_K8S_OVERLAY}" "$@"
+	else
+		docker compose -f "${COMPOSE_FILE}" "$@"
+	fi
+}
 
 # Scope to this compose project's services, not a stray container of the same name.
 wb_stack_up() { wb_compose ps --services --filter status=running 2>/dev/null | grep -q '^test$'; }
 
 # Fail fast with a friendly message when a command needs a running stack.
-wb_require_stack() { wb_stack_up || { echo "Stack not running. Start with: npm run pwb" >&2; exit 1; }; }
+wb_require_stack() { wb_stack_up || { echo "Stack not running. Start with: pnpm run pwb" >&2; exit 1; }; }
 
-# On Windows this script is meant to run under Git Bash, which is what npm uses
+# On Windows this script is meant to run under Git Bash, which is what pnpm uses
 # when script-shell points at it. Run bare (`bash workbench-local.sh`) from
 # PowerShell or cmd instead and `bash` resolves to C:\Windows\System32\bash.exe --
 # the WSL launcher -- so everything below executes inside a Linux distro that
@@ -40,9 +49,9 @@ wb_check_shell() {
 	echo "Docker is not reachable from this WSL distro (${WSL_DISTRO_NAME:-unknown})." >&2
 	echo "This script ran under WSL, which happens when 'bash' is invoked from PowerShell" >&2
 	echo "or cmd (System32\\bash.exe is the WSL launcher). Either:" >&2
-	echo "  - run it through npm, with npm's shell set to Git Bash:" >&2
-	echo "      npm config set script-shell \"C:\\Program Files\\Git\\bin\\bash.exe\"" >&2
-	echo "      npm run pwb" >&2
+	echo "  - run it through pnpm, with pnpm's script shell set to Git Bash:" >&2
+	echo "      pnpm config set scriptShell \"C:\\Program Files\\Git\\bin\\bash.exe\"" >&2
+	echo "      pnpm run pwb" >&2
 	echo "  - or enable Docker Desktop -> Settings -> Resources -> WSL integration" >&2
 	echo "    for this distro (you will also need gh installed inside it)." >&2
 	exit 1
@@ -70,8 +79,9 @@ wb_schedule_ttl() {
 	nohup bash -c '
 		sleep "$1"
 		[ "$(docker inspect -f "{{.Id}}" test 2>/dev/null || true)" = "$2" ] \
-			&& docker compose -f "$3" stop >/dev/null 2>&1
-	' _ "$((minutes * 60))" "$cid" "$COMPOSE_FILE" >/dev/null 2>&1 &
+			&& docker compose -f "$3" stop >/dev/null 2>&1 \
+			&& docker stop "$4" >/dev/null 2>&1
+	' _ "$((minutes * 60))" "$cid" "$COMPOSE_FILE" "$WB_K8S_NODE" >/dev/null 2>&1 &
 	echo $! > "$WB_TTL_PIDFILE"
 	disown 2>/dev/null || true
 }
@@ -79,7 +89,7 @@ wb_schedule_ttl() {
 # Tell the user about the scheduled auto-stop (or stay quiet if disabled).
 wb_print_ttl() {
 	[ "${1:-0}" -gt 0 ] 2>/dev/null || return 0
-	echo "FYI: The stack auto-stops in ${1} min. Run 'npm run pwb --no-ttl' to disable auto-stop."
+	echo "FYI: The stack auto-stops in ${1} min. Run 'pnpm run pwb --no-ttl' to disable auto-stop."
 }
 
 # Heuristic: true when the Docker config mentions ghcr.io at all (an `auths`
@@ -117,7 +127,7 @@ wb_ensure_auth() {
 		token_source="gh"
 	fi
 	if [ -z "${GITHUB_TOKEN:-}" ]; then
-		echo "Not authenticated. Run 'gh auth login' once, then re-run 'npm run pwb'." >&2
+		echo "Not authenticated. Run 'gh auth login' once, then re-run 'pnpm run pwb'." >&2
 		echo "(Or export GITHUB_TOKEN with a PAT that has the repo + read:packages scopes.)" >&2
 		exit 1
 	fi
@@ -149,7 +159,9 @@ wb_ensure_auth() {
 wb_installed() {
 	# install-workbench.sh may install Positron either into the "new" upgrade
 	# slot or directly at the positron-server root; accept either.
-	docker exec test bash -c 'test -f /usr/lib/rstudio-server/bin/positron-server/new/product.json || test -f /usr/lib/rstudio-server/bin/positron-server/product.json' 2>/dev/null
+	# In k8s mode /usr/lib/rstudio-server is a volume that outlives the container,
+	# so also check a file that lives in the container.
+	docker exec test bash -c 'test -f /etc/supervisord.conf && { test -f /usr/lib/rstudio-server/bin/positron-server/new/product.json || test -f /usr/lib/rstudio-server/bin/positron-server/product.json; }' 2>/dev/null
 }
 
 # The container's command is a sleep loop, and Workbench runs under a
@@ -158,7 +170,7 @@ wb_installed() {
 # dead. Start supervisord again (its config starts the launcher and then rserver,
 # in that order; see install-workbench.sh), or, if it is already up, make sure
 # both programs are. No-op when everything is healthy (a plain re-run of
-# `npm run pwb`).
+# `pnpm run pwb`).
 #
 # No `-c` on supervisorctl: the installer writes the config to
 # /etc/supervisord.conf, which is first in supervisorctl's default search order
@@ -303,7 +315,7 @@ wb_menu() {
 		if ! read -r -p "Choice [1]: " choice </dev/tty 2>/dev/tty; then
 			echo "" >&2
 			echo "No TTY available to answer '${prompt}'. Run non-interactively instead:" >&2
-			echo "  npm run pwb -- --workbench=<release|daily|URL> --positron=<release|daily|TAG>" >&2
+			echo "  pnpm run pwb --workbench=<release|daily|URL> --positron=<release|daily|TAG>" >&2
 			return 1
 		fi
 		WB_MENU_INDEX="${choice:-1}"
@@ -658,7 +670,7 @@ cmd_install() {
 cmd_up() {
 	# Default to a 60-minute auto-stop (override with --ttl N / WB_TTL_MINUTES,
 	# disable with --no-ttl). Collect everything else for cmd_install.
-	local ttl="${WB_TTL_MINUTES:-60}" reinstall=0 os_flag="" build_src=""
+	local ttl="${WB_TTL_MINUTES:-60}" reinstall=0 os_flag="" build_src="" launcher_flag=""
 	local passthru=() vsixes=() v
 	while [ $# -gt 0 ]; do
 		case "$1" in
@@ -668,6 +680,7 @@ cmd_up() {
 			--ttl=*)     ttl="${1#--ttl=}" ;;
 			--os)        shift; os_flag="${1:-}" ;;
 			--os=*)      os_flag="${1#--os=}" ;;
+			--launcher=*) launcher_flag="${1#--launcher=}" ;;
 			--positron-build=*)
 				build_src="${1#--positron-build=}"
 				[ -n "$build_src" ] || { wb_parse_build_source ""; exit 1; } ;;
@@ -689,7 +702,7 @@ cmd_up() {
 	[ -n "$os_flag" ] && WB_OS="$os_flag"
 	# Sticky OS. With neither --os nor a WB_OS in .env, stay on whatever the
 	# existing test container already is, rather than falling back to the
-	# ubuntu24 default -- otherwise a bare `npm run pwb` after an --os=rocky9
+	# ubuntu24 default -- otherwise a bare `pnpm run pwb` after an --os=rocky9
 	# install recreates the container and silently throws the install away.
 	# An explicit signal (flag or .env) still wins, hence the grep rather than a
 	# comparison against the default, which cannot tell "unset" from
@@ -701,6 +714,14 @@ cmd_up() {
 	# Validate before anything slow happens -- a typo here otherwise surfaces as
 	# a confusing Docker or package-manager error minutes later.
 	wb_os_valid "${WB_OS}" || exit 1
+	# Same precedence as the OS: the flag, then .env, then the stack that exists.
+	[ -n "$launcher_flag" ] && WB_LAUNCHER="$launcher_flag"
+	WB_LAUNCHER="$(wb_launcher_mode)"; export WB_LAUNCHER
+	case "$WB_LAUNCHER" in
+		local) : ;;
+		k8s)   wb_k8s_require_tools ;;
+		*)     echo "Invalid --launcher value: '${WB_LAUNCHER}' (expected: local or k8s)" >&2; exit 1 ;;
+	esac
 	# Drives the `image:` in the compose file. Changing it makes Compose recreate
 	# the test container, which wipes the in-container install, so switching OS
 	# always costs a reinstall (reported below rather than left to look spurious).
@@ -824,6 +845,21 @@ cmd_up() {
 		echo "  to   ${WB_TEST_IMAGE}"
 		echo "This recreates the container, so Workbench and Positron get reinstalled."
 	fi
+	# The two launcher modes have different volumes, so a switch also recreates the
+	# container.
+	local running_launcher
+	running_launcher="$(WB_LAUNCHER="" wb_launcher_mode)"
+	if [ -n "$running_image" ] && [ "$running_launcher" != "$WB_LAUNCHER" ]; then
+		echo "Switching the launcher from ${running_launcher} to ${WB_LAUNCHER}."
+		echo "This recreates the container, so Workbench and Positron get reinstalled."
+	fi
+	# The k8s volumes hold an install that belongs to one test container. Unless
+	# that container stays, remove them with the cluster that mounts them.
+	if [ "$WB_LAUNCHER" = k8s ] || [ "$running_launcher" = k8s ]; then
+		if [ "$running_image" != "$WB_TEST_IMAGE" ] || [ "$running_launcher" != "$WB_LAUNCHER" ]; then
+			wb_k8s_reset
+		fi
+	fi
 	# --remove-orphans clears a leftover container from a prior run under a
 	# different service name that would otherwise hold the same ports.
 	wb_compose up -d --remove-orphans
@@ -842,31 +878,33 @@ cmd_up() {
 	wb_fetch_scripts
 	if wb_installed && [ "$reinstall" -eq 0 ]; then
 		wb_ensure_workbench
+		[ "$WB_LAUNCHER" = k8s ] && wb_k8s_up
 		[ -n "$build_src" ] && wb_apply_positron_build
 		for v in ${vsixes[@]+"${vsixes[@]}"}; do wb_install_vsix "$v"; done
 		wb_print_ready
-		echo "Wrong version? run 'npm run pwb -- --reinstall' to switch versions"
+		echo "Wrong version? run 'pnpm run pwb --reinstall' to switch versions"
 		wb_schedule_ttl "$ttl"
 		wb_print_ttl "$ttl"
 		return 0
 	fi
 	cmd_install ${passthru[@]+"${passthru[@]}"}
 	wb_ensure_workbench
+	[ "$WB_LAUNCHER" = k8s ] && wb_k8s_up
 	[ -n "$build_src" ] && wb_apply_positron_build
 	for v in ${vsixes[@]+"${vsixes[@]}"}; do wb_install_vsix "$v"; done
 	# The installer printed its own summary; reprint it when something changed
 	# after it.
-	if [ -n "$build_src" ] || [ "${#vsixes[@]}" -gt 0 ]; then
+	if [ -n "$build_src" ] || [ "${#vsixes[@]}" -gt 0 ] || [ "$WB_LAUNCHER" = k8s ]; then
 		wb_print_ready
 	fi
 	wb_schedule_ttl "$ttl"
 	wb_print_ttl "$ttl"
 }
 
-cmd_stop() { wb_cancel_ttl; wb_compose stop; echo ""; echo "Paused (volumes preserved). Resume with 'npm run pwb'"; }
+cmd_stop() { wb_cancel_ttl; wb_k8s_stop; wb_compose stop; echo ""; echo "Paused (volumes preserved). Resume with 'pnpm run pwb'"; }
 # -v removes the named volumes (postgres-data, connect-data, connect_tokens)
 # too; without it they leak and a later run reuses stale Postgres/Connect state.
-cmd_down() { wb_cancel_ttl; wb_compose down --remove-orphans --volumes; echo ""; echo "Stack torn down. Next 'npm run pwb' will reinstall."; }
+cmd_down() { wb_cancel_ttl; wb_k8s_down; wb_compose down --remove-orphans --volumes; echo ""; echo "Stack torn down. Next 'pnpm run pwb' will reinstall."; }
 
 wb_versions() {
 	local wb pos
@@ -945,13 +983,14 @@ wb_print_ready() {
 	printf 'Workbench version:   %s\n' "$wb"
 	[ -n "$src" ] && printf 'Workbench build:     %s\n' "$src"
 	[ -n "$creds" ] && printf 'Credentials:         %s\n' "$creds"
+	wb_k8s_print_status
 	printf 'Workbench URL:       %s  (user1 / WB_PASSWORD)\n' "http://localhost:8787"
 	printf 'Connect URL:         %s\n' "http://localhost:3939"
 	echo ''
 }
 
 cmd_status() {
-	if ! wb_stack_up; then echo "Containers are not running. Start with: npm run pwb"; return 0; fi
+	if ! wb_stack_up; then echo "Containers are not running. Start with: pnpm run pwb"; return 0; fi
 	echo "Containers:"
 	docker ps --format '{{.Names}}\t{{.Status}}' | grep -E '^(test|postgres|connect)[[:space:]]' \
 		| awk -F'\t' '{ printf "  %-9s %s\n", $1, $2 }'
@@ -987,20 +1026,25 @@ cmd_help() {
 workbench-local.sh -- run Positron + Posit Workbench together, locally, for QA.
 
 USAGE
-  npm run pwb                 Bring the stack up. First run: pick versions + install.
+  pnpm run pwb               Bring the stack up. First run: pick versions + install.
                              Already installed: (re)start the stack and show status.
                              Auto-stops after 60 min; resets each time you run it.
-  npm run pwb -- --reinstall  Re-run the version pickers and reinstall (switch versions).
-  npm run pwb -- --os=<os>    Host OS for the test container: ubuntu24 (default),
+  pnpm run pwb --reinstall   Re-run the version pickers and reinstall (switch versions).
+  pnpm run pwb --os=<os>     Host OS for the test container: ubuntu24 (default),
                              rocky9 or opensuse15. Switching recreates the container,
                              so it always reinstalls. WB_OS in .env does the same. Once
-                             a stack exists, a bare 'npm run pwb' stays on its OS.
+                             a stack exists, a bare 'pnpm run pwb' stays on its OS.
                              opensuse15 is x86_64-only upstream, so on Apple Silicon it
                              runs as an emulated amd64 container (slow, but correct).
-  npm run pwb -- --credentials=<type>
+  pnpm run pwb --launcher=k8s
+                             Start each session as a pod in a local k3d cluster, in place
+                             of a process in the test container (--launcher=local, the
+                             default). Needs k3d. Switching recreates the container, so it
+                             reinstalls. WB_LAUNCHER in .env does the same.
+  pnpm run pwb --credentials=<type>
                              Install with a managed data source: databricks, snowflake,
                              azure, or aws (set the provider's vars in .env first).
-  npm run pwb -- --positron-build=<run|file>
+  pnpm run pwb --positron-build=<run|file>
                              Swap in a Positron Workbench build in place of the official
                              one: a GitHub Actions run ID (posit-dev/positron-builds) or run URL
                              (any repo) with a Workbench build artifact, or a local
@@ -1008,16 +1052,16 @@ USAGE
                              in docker/environments/wb-local/.builds (latest only).
                              CI builds x64 only; on Apple Silicon set WB_CONTAINER_ARCH=amd64
                              in .env to run those (emulated amd64; recreates, so reinstalls).
-  npm run pwb -- --vsix=<file>
+  pnpm run pwb --vsix=<file>
                              Install an extension .vsix for user1 (repeatable). Reload open
                              sessions to pick it up.
-  npm run pwb -- --ttl N      Set the auto-stop to N minutes (--no-ttl to disable).
-  npm run pwb -- status       Containers, installed Positron + Workbench versions, URLs.
-  npm run pwb -- logs [svc]   Follow full history of all services (default), or one:
+  pnpm run pwb --ttl N       Set the auto-stop to N minutes (--no-ttl to disable).
+  pnpm run pwb status        Containers, installed Positron + Workbench versions, URLs.
+  pnpm run pwb logs [svc]    Follow full history of all services (default), or one:
                              rserver, connect, postgres. Ctrl-C to stop, then scroll back.
-  npm run pwb -- shell [svc]  Open a shell in the container: test (default), postgres, connect.
-  npm run pwb -- stop         Pause the stack (containers stopped, volumes kept).
-  npm run pwb -- down         Tear the stack down (removes containers and volumes).
+  pnpm run pwb shell [svc]   Open a shell in the container: test (default), postgres, connect.
+  pnpm run pwb stop          Pause the stack (containers stopped, volumes kept).
+  pnpm run pwb down          Tear the stack down (removes containers and volumes).
 
 VERSION PICKERS
   Positron:  Release / Daily channel, then choose a version.
@@ -1026,8 +1070,8 @@ VERSION PICKERS
 
 NON-INTERACTIVE (no TTY: agents, CI, piped runs)
   Skip both pickers by naming the builds up front:
-    npm run pwb -- --workbench=daily --positron=release
-    npm run pwb -- --workbench=https://.../rstudio-workbench-....deb --positron=2026.09.0-11
+    pnpm run pwb --workbench=daily --positron=release
+    pnpm run pwb --workbench=https://.../rstudio-workbench-....deb --positron=2026.09.0-11
   release|daily takes that channel's current build; anything else is used verbatim
   (a package URL for --workbench, a build tag for --positron). WB_WORKBENCH / WB_POSITRON
   in .env do the same. Add --reinstall to switch an already-installed stack.
@@ -1050,14 +1094,14 @@ main() {
 	case "$sub" in
 		up)          cmd_up "$@" ;;
 		# Flag-style invocations (no explicit "up") route to cmd_up with the flag.
-		--reinstall|--ttl|--ttl=*|--no-ttl|--os|--os=*|--credentials=*|--workbench=*|--positron=*|--positron-build=*|--vsix=*) cmd_up "$sub" "$@" ;;
+		--reinstall|--ttl|--ttl=*|--no-ttl|--os|--os=*|--launcher=*|--credentials=*|--workbench=*|--positron=*|--positron-build=*|--vsix=*) cmd_up "$sub" "$@" ;;
 		status)      cmd_status "$@" ;;
 		logs)        cmd_logs "$@" ;;
 		shell)       cmd_shell "$@" ;;
 		stop)        cmd_stop ;;
 		down)        cmd_down ;;
 		-h|--help)   cmd_help ;;
-		*) echo "Unknown subcommand: $sub" >&2; echo "Run 'npm run pwb -- --help' for usage." >&2; exit 1 ;;
+		*) echo "Unknown subcommand: $sub" >&2; echo "Run 'pnpm run pwb --help' for usage." >&2; exit 1 ;;
 	esac
 }
 main "$@"

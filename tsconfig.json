@@ -1,6 +1,6 @@
 {
 	// Lists the Vitest type-check configs. Editors use it to check each Vitest file
-	// with its config, and `npm run test:positron:check-ts` checks every entry.
+	// with its config, and `pnpm run test:positron:check-ts` checks every entry.
 	// The main build does not use this file.
 	"files": [],
 	"references": [
@@ -16,6 +16,7 @@
 		{ "path": "./extensions/positron-data-driver-snowflake/tsconfig.vitest.json" },
 		{ "path": "./extensions/positron-data-driver-sqlite/tsconfig.vitest.json" },
 		{ "path": "./extensions/positron-data-explorer-duckdb/tsconfig.vitest.json" },
+		{ "path": "./extensions/positron-dev-containers/tsconfig.vitest.json" },
 		{ "path": "./extensions/positron-duckdb/tsconfig.vitest.json" },
 		{ "path": "./extensions/positron-file-transfer/tsconfig.vitest.json" },
 		{ "path": "./extensions/positron-proxy/tsconfig.vitest.json" },

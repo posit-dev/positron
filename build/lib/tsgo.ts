@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import ansiColors from 'ansi-colors';
-import es from 'event-stream';
+import { through } from './streams.ts';
 import fancyLog from 'fancy-log';
 import { createRequire } from 'module';
 import * as path from 'path';
@@ -84,7 +84,7 @@ export async function spawnTsgo(projectPath: string, config: { taskName: string;
 			runReporter(lines.join('\n'));
 
 			if (code === 0) {
-				Promise.resolve(onComplete?.()).then(() => resolve(), reject);
+				Promise.resolve().then(() => onComplete?.()).then(() => resolve(), reject);
 			} else {
 				reject(new Error(`tsgo exited with code ${code ?? 'unknown'}`));
 			}
@@ -97,7 +97,7 @@ export async function spawnTsgo(projectPath: string, config: { taskName: string;
 }
 
 export function createTsgoStream(projectPath: string, config: { taskName: string; noEmit?: boolean }, onComplete?: () => Promise<void> | void): NodeJS.ReadWriteStream {
-	const stream = es.through();
+	const stream = through();
 
 	spawnTsgo(projectPath, config, onComplete).then(() => {
 		stream.emit('end');

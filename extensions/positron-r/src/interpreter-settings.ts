@@ -11,6 +11,7 @@ import { arePathsSame, isParentPath, normalizeUserPath } from './path-utils';
 import { SubstitutionResult, substituteWorkspaceFolder } from './setting-variables';
 import { isModuleName } from './startup-choice';
 import { modulesAvailable } from './provider-module';
+import { getRConfig } from './r-config';
 
 /**
  * Replaces `${workspaceFolder}` in a path from an R interpreter setting with the first
@@ -62,15 +63,14 @@ function resolveSettingPaths(values: string[], description?: string): string[] {
  * @returns List of directories to scan for R installations.
  */
 export function userRHeadquarters(): string[] {
-	const config = vscode.workspace.getConfiguration('positron.r');
-	const customRootFolders = config.get<string[]>('customRootFolders') ?? [];
+	const customRootFolders = getRConfig<string[]>('customRootFolders') ?? [];
 	if (customRootFolders.length === 0) {
-		LOGGER.debug('No custom root folders specified via positron.r.customRootFolders');
+		LOGGER.debug('No custom root folders specified via r.customRootFolders');
 		return [];
 	}
 	const userHqDirs = resolveSettingPaths(customRootFolders, 'R custom root folder path');
 	const formattedPaths = JSON.stringify(userHqDirs, null, 2);
-	LOGGER.info(`Directories from 'positron.r.customRootFolders' to scan for R installations:\n${formattedPaths}`);
+	LOGGER.info(`Directories from 'r.customRootFolders' to scan for R installations:\n${formattedPaths}`);
 	return userHqDirs;
 }
 
@@ -79,15 +79,14 @@ export function userRHeadquarters(): string[] {
  * @returns List of custom R binaries specified by the user.
  */
 export function userRBinaries(): string[] {
-	const config = vscode.workspace.getConfiguration('positron.r');
-	const customBinaries = config.get<string[]>('customBinaries') ?? [];
+	const customBinaries = getRConfig<string[]>('customBinaries') ?? [];
 	if (customBinaries.length === 0) {
-		LOGGER.debug('No custom binaries specified via positron.r.customBinaries');
+		LOGGER.debug('No custom binaries specified via r.customBinaries');
 		return [];
 	}
 	const userBinaries = resolveSettingPaths(customBinaries, 'R custom binary path');
 	const formattedPaths = JSON.stringify(userBinaries, null, 2);
-	LOGGER.info(`R binaries from 'positron.r.customBinaries' to discover:\n${formattedPaths}`);
+	LOGGER.info(`R binaries from 'r.customBinaries' to discover:\n${formattedPaths}`);
 	return userBinaries;
 }
 
@@ -123,15 +122,14 @@ export function isDefinitionsOnlyDiscovery(): boolean {
  * @returns List of installation paths to exclude.
  */
 function getExcludedInstallations(): string[] {
-	const config = vscode.workspace.getConfiguration('positron.r');
-	const interpretersExclude = config.get<string[]>('interpreters.exclude') ?? [];
+	const interpretersExclude = getRConfig<string[]>('interpreters.exclude') ?? [];
 	if (interpretersExclude.length === 0) {
-		LOGGER.debug('No installation paths specified to exclude via positron.r.interpreters.exclude');
+		LOGGER.debug('No installation paths specified to exclude via r.interpreters.exclude');
 		return [];
 	}
 	const excludedPaths = resolveSettingPaths(interpretersExclude, 'R installation path to exclude');
 	const formattedPaths = JSON.stringify(excludedPaths, null, 2);
-	LOGGER.info(`R installation paths from 'positron.r.interpreters.exclude' to exclude:\n${formattedPaths}`);
+	LOGGER.info(`R installation paths from 'r.interpreters.exclude' to exclude:\n${formattedPaths}`);
 	return excludedPaths;
 }
 
@@ -143,15 +141,14 @@ function getExcludedInstallations(): string[] {
  * @returns List of installation paths to exclusively include.
  */
 export function getInterpreterOverridePaths(): string[] {
-	const config = vscode.workspace.getConfiguration('positron.r');
-	const interpretersOverride = config.get<string[]>('interpreters.override') ?? [];
+	const interpretersOverride = getRConfig<string[]>('interpreters.override') ?? [];
 	if (interpretersOverride.length === 0) {
-		LOGGER.debug('No installation paths specified to exclusively include via positron.r.interpreters.override');
+		LOGGER.debug('No installation paths specified to exclusively include via r.interpreters.override');
 		return [];
 	}
 	const overridePaths = resolveSettingPaths(interpretersOverride, 'R installation path to exclusively include');
 	const formattedPaths = JSON.stringify(overridePaths, null, 2);
-	LOGGER.info(`R installation paths from 'positron.r.interpreters.override' to exclusively include:\n${formattedPaths}`);
+	LOGGER.info(`R installation paths from 'r.interpreters.override' to exclusively include:\n${formattedPaths}`);
 	return overridePaths;
 }
 
@@ -183,7 +180,7 @@ export function isExcludedInstallation(binpath: string): boolean | undefined {
 }
 
 /**
- * The R that `positron.r.interpreters.default` names: the path to an R binary,
+ * The R that `r.interpreters.default` names: the path to an R binary,
  * or an environment module (see `isModuleName`) when environment modules are
  * available.
  */
@@ -197,20 +194,19 @@ export type DefaultInterpreter =
  * @returns The default R interpreter specified in the settings, or undefined if not set.
  */
 export async function getDefaultInterpreter(): Promise<DefaultInterpreter | undefined> {
-	const config = vscode.workspace.getConfiguration('positron.r');
-	const setting = config.get<string>('interpreters.default')?.trim();
+	const setting = getRConfig<string>('interpreters.default')?.trim();
 	if (!setting) {
 		return undefined;
 	}
 	if (isModuleName(setting) && await modulesAvailable()) {
-		LOGGER.info(`Default R environment module specified in 'positron.r.interpreters.default': ${setting}`);
+		LOGGER.info(`Default R environment module specified in 'r.interpreters.default': ${setting}`);
 		return { kind: 'module', module: setting };
 	}
 	const defaultInterpreterPath = resolveSettingPath(setting, 'Default R interpreter path');
 	if (!defaultInterpreterPath) {
 		return undefined;
 	}
-	LOGGER.info(`Default R interpreter path specified in 'positron.r.interpreters.default': ${defaultInterpreterPath}`);
+	LOGGER.info(`Default R interpreter path specified in 'r.interpreters.default': ${defaultInterpreterPath}`);
 	return { kind: 'path', path: defaultInterpreterPath };
 }
 
@@ -221,8 +217,7 @@ export async function getDefaultInterpreter(): Promise<DefaultInterpreter | unde
  * @returns The resolved paths.
  */
 export function getResolvedExcludePaths(): string[] {
-	const config = vscode.workspace.getConfiguration('positron.r');
-	return resolveSettingPaths(config.get<string[]>('interpreters.exclude') ?? []);
+	return resolveSettingPaths(getRConfig<string[]>('interpreters.exclude') ?? []);
 }
 
 /**

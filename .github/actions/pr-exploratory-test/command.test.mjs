@@ -28,6 +28,15 @@ test('parseCommand reads the time limit, the OS word and the focus', () => {
 	]);
 });
 
+test('parseCommand reads web as a target, before a time limit or a focus, and only as the whole word', () => {
+	assert.deepStrictEqual([
+		p('web'), p('WEB 20m the Help pane'), p('20m web'), p('web linux'), p('web web x'), p('webviews in notebooks'), p('the web build'),
+	], [
+		['', 'web', false, ''], ['20m', 'web', false, 'the Help pane'], ['20m', 'web', false, ''], ['', 'web', true, ''], ['', 'web', false, 'x'],
+		['', 'auto', false, 'webviews in notebooks'], ['', 'auto', false, 'the web build'],
+	]);
+});
+
 test('parseCommand collapses whitespace and caps the focus at 500 characters', () => {
 	assert.deepStrictEqual([
 		p('  20m \r\n win\tthe \n\n picker  '), p('20m window'), p('x'.repeat(600))[3].length,

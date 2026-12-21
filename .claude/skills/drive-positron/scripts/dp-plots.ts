@@ -19,7 +19,19 @@ import { countOf, Exit, inPage, log, logRead, parse, usage, type Json, type Page
 const plots: PageFn<{ cmd: string; n: number; editor: boolean }> = async (page, a, lib) => {
 	// With editor, the plot open in the active editor tab (plots.sh open editor), read the same way.
 	const sc = await lib.scope(a.editor ? 'editor' : lib.names.views.plots);
-	if (!('loc' in sc) || !sc.loc) { return { ok: false, ...sc, hint: a.editor ? 'open the plot with plots.sh open editor' : 'the Plots view is not on screen; run Session: Focus on Plots View' }; }
+	if (!('loc' in sc) || !sc.loc) {
+		if (a.editor) { return { ok: false, ...sc, hint: 'open the plot with plots.sh open editor' }; }
+		// Say where the plot may be instead: the active editor tab, or another window.
+		const ed = await lib.scope('editor');
+		const inEditor = 'loc' in ed && !!ed.loc && await ed.loc.getByRole('button', { name: lib.names.plots.editorSave, exact: true }).filter({ visible: true }).count() > 0;
+		const others = await Promise.all(page.context().browser()!.contexts().flatMap(c => c.pages()).map(async (p, i) => ({ n: i + 1, title: await p.title(), us: p === page })));
+		const away = others.filter(w => !w.us).map(w => `${w.n} "${w.title}"`);
+		const where = [
+			inEditor ? 'the active editor tab shows a plot: plots.sh read --editor reads it' : '',
+			away.length ? `other windows are open, where a plot moved to a new window or the Plots Gallery would be (window.sh select N, then read): ${away.join(', ')}` : '',
+		].filter(Boolean).join('; ');
+		return { ok: false, ...sc, ...(where ? { error: `${sc.error}; ${where}` } : {}), hint: 'the Plots view is not on screen; run Session: Focus on Plots View' };
+	}
 	const pane = sc.loc;
 	// A thumbnail: a button holding an img or a placeholder. A named plot's img has
 	// alt "" and so no img role. The plot shown is the image outside them.

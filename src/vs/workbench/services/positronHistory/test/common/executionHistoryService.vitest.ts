@@ -12,10 +12,10 @@ import { getConsoleHistory } from '../../common/helpers/sessionConsoleHistory.js
 import { SerializedSessionMetadata } from '../../../../services/runtimeStartup/common/runtimeStartupService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ExecutionHistoryService } from '../../common/executionHistory.js';
-import { IWorkspace, IWorkspaceContextService, IWorkspaceFoldersWillChangeEvent } from '../../../../../platform/workspace/common/workspace.js';
+import { IWorkspace, IWorkspaceContextService, IWorkspaceFoldersWillChangeEvent, WorkbenchMode } from '../../../../../platform/workspace/common/workspace.js';
 import { ILanguageRuntimeExit, ILanguageRuntimeInfo, ILanguageRuntimeMetadata, ILanguageRuntimeSessionState, LanguageRuntimeSessionLocation, LanguageRuntimeSessionMode, LanguageRuntimeStartupBehavior, RuntimeCodeExecutionMode, RuntimeErrorBehavior, RuntimeExitReason, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
-import { Emitter } from '../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../base/common/event.js';
 import { TestStorageService } from '../../../../test/common/workbenchTestServices.js';
 import { ExtensionIdentifier } from '../../../../../platform/extensions/common/extensions.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -48,6 +48,17 @@ class TestWorkspaceContextService implements IWorkspaceContextService {
 
 	getWorkbenchState(): any {
 		return 1; // WorkbenchState.EMPTY
+	}
+
+	readonly onDidChangeWorkbenchScope: Event<URI | undefined> = Event.None;
+	readonly onDidChangeWorkbenchMode: Event<WorkbenchMode> = Event.None;
+
+	getWorkbenchScope(): URI | undefined {
+		return undefined;
+	}
+
+	getWorkbenchMode(): WorkbenchMode {
+		return WorkbenchMode.Editor;
 	}
 
 	getWorkspaceFolder(): any {

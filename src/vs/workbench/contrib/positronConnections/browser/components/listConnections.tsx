@@ -43,6 +43,8 @@ export const ListConnections = (props: React.PropsWithChildren<ListConnnectionsP
 			// Makes sure react recognises changes as this is a new array
 			setInstances([...connections]);
 		}));
+		// Catches a connection added before this subscription existed.
+		setInstances([...services.positronConnectionsService.getConnections()]);
 		return () => disposableStore.dispose();
 	}, [services.positronConnectionsService]);
 
@@ -75,6 +77,7 @@ export const ListConnections = (props: React.PropsWithChildren<ListConnnectionsP
 		const { language_id, name, icon } = itemProps.metadata;
 
 		return (
+			// eslint-disable-next-line jsx-a11y/no-static-element-interactions -- legacy pane, to be deprecated
 			<div
 				className={positronClassNames(
 					'connections-list-item',
@@ -99,21 +102,26 @@ export const ListConnections = (props: React.PropsWithChildren<ListConnnectionsP
 							localize('positron.listConnections.disconnected', 'Disconnected')
 					}
 				</div>
-				<div
-					className='col-action' style={{ width: `${26}px` }}
-					onMouseDown={() => {
+				<button
+					aria-label={localize('positron.listConnections.openConnection', "Open {0}", name)}
+					className='col-action'
+					style={{ width: `${26}px` }}
+					type='button'
+					onClick={() => {
 						if (itemProps.active) {
 							setActiveInstanceId(itemProps.id);
 						} else {
 							showResumeConnectionModalDialog(itemProps.id, setActiveInstanceId);
 						}
 					}}
+					// Selecting the row re-mounts it before the click can land on this button.
+					onMouseDown={e => e.stopPropagation()}
 				>
 					<div
 						className={`codicon codicon-arrow-circle-right`}
 					>
 					</div>
-				</div>
+				</button>
 			</div>
 		);
 	};

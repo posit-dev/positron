@@ -6,8 +6,8 @@
 import * as positron from 'positron';
 import * as vscode from 'vscode';
 import { randomUUID } from 'crypto';
-import { LOGGER } from './extension';
 import { resolveRRepositoryUrl } from './packageRepository';
+import { LOGGER } from './extension';
 import { RMetadataExtra } from './r-installation';
 import { RRepositoryIndex } from './repositoryIndex';
 import { RSession } from './session';
@@ -31,11 +31,13 @@ export class RPackageManager {
 	 */
 	private _isRenvProject: boolean | undefined;
 
-	private readonly _repositoryIndex: RRepositoryIndex;
+	/** Names and versions from the last `getPackages()`, to notice changes made outside Positron. */
+	private _installedSignature: string | undefined;
 
-	constructor(private readonly _session: RSession) {
-		this._repositoryIndex = new RRepositoryIndex(_session);
-	}
+	constructor(
+		private readonly _session: RSession,
+		private readonly _repositoryIndex: RRepositoryIndex = new RRepositoryIndex(_session),
+	) { }
 
 	/**
 	 * Get list of installed packages from all libpaths.
@@ -52,32 +54,48 @@ export class RPackageManager {
 		) ?? [];
 		// Result is not sorted, sort packages alphabetically by name (case-insensitive)
 		result.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+
+		// The console, renv or a failed install can change packages: the outdated list is then stale.
+		const signature = JSON.stringify(result.map(pkg => [pkg.id, pkg.version, pkg.environmentVersion]));
+		if (this._installedSignature !== signature) {
+			this._repositoryIndex.reset();
+		}
+		this._installedSignature = signature;
 		return result;
 	}
 
 	/**
-	 * Ask R which packages are outdated and return `latestVersion` for each.
-	 * Ark's `pkg_outdated` (backed by `utils::old.packages()`) queries the
-	 * user's configured repositories, so its `ReposVer` reflects what an
-	 * upgrade would actually fetch. Version comparison happens in R using
-	 * `numeric_version` semantics, since R package versions don't play
-	 * nicely with semver -- see ark PR #625.
+	 * Report which packages are outdated and the `latestVersion` of each.
+	 * A helper R process runs `utils::old.packages()` against the repositories
+	 * the installer uses, so the session never waits on the network and the
+	 * version comparison keeps R's `numeric_version` semantics.
+	 * Rejects when the check failed, so that "not known" is not reported as
+	 * "not outdated". When only some repositories can be reached, packages
+	 * from the others are reported as not outdated, as `old.packages()` does.
 	 * @param packageNames Names of installed R packages to look up
 	 * @param token Optional cancellation token
+	 * @param options Set `forceRefresh` to read the repositories again
 	 */
 	async getPackageMetadata(
 		packageNames: string[],
 		token?: vscode.CancellationToken,
+		options?: positron.PackageMetadataOptions,
 	): Promise<Map<string, Partial<positron.LanguageRuntimePackage>>> {
-		const outdated = await this._getOutdatedVersions(token);
+		if (token?.isCancellationRequested) {
+			throw new vscode.CancellationError();
+		}
+		const outdated = await raceCancellation(
+			this._repositoryIndex.outdated(await this._usePak(), options?.forceRefresh === true),
+			token,
+		);
 
 		const metadata = new Map<string, Partial<positron.LanguageRuntimePackage>>();
 		for (const name of packageNames) {
 			const key = name.toLowerCase();
-			const latestFromArk = outdated.get(name);
+			const latestVersion = outdated.get(name);
 			metadata.set(key, {
 				outdated: outdated.has(name),
-				...(latestFromArk ? { latestVersion: latestFromArk } : {}),
+				...(latestVersion ? { latestVersion } : {}),
 			});
 		}
 
@@ -107,31 +125,6 @@ export class RPackageManager {
 		token?: vscode.CancellationToken,
 	): Promise<Partial<positron.LanguageRuntimePackage> | undefined> {
 		return this._callMethod<Partial<positron.LanguageRuntimePackage> | undefined>('pkg_detail', token, name) ?? undefined;
-	}
-
-	/**
-	 * Call `pkg_outdated` and return a map of package name to latest version
-	 * from the user's configured R repositories. Swallows errors -- the call
-	 * hits the network and can fail transiently; outdated state will
-	 * repopulate on the next refresh, and the package list stays usable.
-	 */
-	private async _getOutdatedVersions(token?: vscode.CancellationToken): Promise<Map<string, string>> {
-		try {
-			const outdated = await this._getOutdatedPackages(token);
-			return new Map(outdated.map(p => [p.name, p.latestVersion]));
-		} catch (err) {
-			LOGGER.warn(`Failed to fetch outdated R package list: ${err}`);
-			return new Map();
-		}
-	}
-
-	private async _getOutdatedPackages(
-		token?: vscode.CancellationToken,
-	): Promise<Array<{ name: string; latestVersion: string }>> {
-		const result = await this._callMethod<Array<{ name: string; latestVersion: string }> | null>(
-			'pkg_outdated', token
-		);
-		return result ?? [];
 	}
 
 	/**
@@ -183,7 +176,7 @@ export class RPackageManager {
 		} else {
 			void this._maybeRecommendPak();
 		}
-		this._session.invalidatePackageResourceCaches();
+		this._invalidateCaches();
 	}
 
 	/**
@@ -233,7 +226,7 @@ export class RPackageManager {
 		} else {
 			void this._maybeRecommendPak();
 		}
-		this._session.invalidatePackageResourceCaches();
+		this._invalidateCaches();
 	}
 
 	/**
@@ -257,10 +250,10 @@ export class RPackageManager {
 			const method = await this._resolveMethod(true);
 
 			if (method === 'pak') {
-				// Get outdated packages via RPC, then update with pak
-				const outdated = await this._getOutdatedPackages(token);
-				if (outdated.length > 0) {
-					const pkgVector = this._formatRVector(outdated.map(p => p.name));
+				// It installs, so read the repositories again rather than trust the cached list.
+				const outdated = await this._outdatedForUpdateAll(token);
+				if (outdated.size > 0) {
+					const pkgVector = this._formatRVector([...outdated.keys()]);
 					await this._execute(`pak::pkg_install(${pkgVector}, ask = FALSE)`, token);
 				} else {
 					// TODO: notify user see https://github.com/posit-dev/positron/issues/11997
@@ -271,7 +264,19 @@ export class RPackageManager {
 			void this._maybeRecommendPak();
 		}
 
-		this._session.invalidatePackageResourceCaches();
+		this._invalidateCaches();
+	}
+
+	private async _outdatedForUpdateAll(token?: vscode.CancellationToken): Promise<Map<string, string>> {
+		try {
+			return await raceCancellation(this._repositoryIndex.outdated(true, true), token);
+		} catch (err) {
+			if (err instanceof vscode.CancellationError) {
+				throw err;
+			}
+			LOGGER.warn(`Update All could not list outdated R packages: ${err}`);
+			throw new Error(vscode.l10n.t('Could not read the R package repositories to find updates.'));
+		}
 	}
 
 	/**
@@ -313,7 +318,7 @@ export class RPackageManager {
 			const unloadCode = packageNames
 				.map(pkg => `try(unloadNamespace("${pkg}"), silent = TRUE)`)
 				.join('; ');
-			await this._executeSilently(unloadCode);
+			await this._session.executeSilently(unloadCode);
 		} catch {
 			// Ignore errors from namespace unloading
 		}
@@ -324,7 +329,7 @@ export class RPackageManager {
 			this._snapshotRenv();
 		}
 
-		this._session.invalidatePackageResourceCaches();
+		this._invalidateCaches();
 	}
 
 	/**
@@ -349,11 +354,21 @@ export class RPackageManager {
 	 * the installer uses, without making the session wait on the network.
 	 */
 	async filterAvailable(names: string[]): Promise<string[]> {
-		const usePak = !(await this._detectRenv()) && (await this._resolveMethod(false)) === 'pak';
-		return this._repositoryIndex.filterAvailable(names, usePak);
+		return this._repositoryIndex.filterAvailable(names, await this._usePak());
 	}
 
-	/** Forgets cached repository lookups; call when R restarts. */
+	/** Whether the installer is pak, whose repositories add Bioconductor to the configured ones. */
+	private async _usePak(): Promise<boolean> {
+		return !(await this._detectRenv()) && (await this._resolveMethod(false)) === 'pak';
+	}
+
+	/** Installed packages changed: the outdated list was computed against the old ones. */
+	private _invalidateCaches(): void {
+		this._session.invalidatePackageResourceCaches();
+		this._repositoryIndex.reset();
+	}
+
+	/** Forgets cached repository lookups; call when R restarts or installed packages change. */
 	resetRepositoryIndex(): void {
 		this._repositoryIndex.reset();
 	}
@@ -537,7 +552,7 @@ export class RPackageManager {
 
 		if (result === install) {
 			await this._execute('install.packages("pak")');
-			this._session.invalidatePackageResourceCaches();
+			this._invalidateCaches();
 		} else if (result === openSettings) {
 			// Open the installer setting so the user can opt out (e.g. base R)
 			// themselves, rather than changing a consequential setting for them.
@@ -693,57 +708,15 @@ export class RPackageManager {
 				});
 		});
 	}
+}
 
-	/**
-	 * Execute R code silently without showing in the console.
-	 * @param code The R code to execute
-	 * @param token Optional cancellation token - if cancelled, interrupts the R session
-	 */
-	private async _executeSilently(code: string, token?: vscode.CancellationToken): Promise<void> {
-		if (token?.isCancellationRequested) {
-			throw new vscode.CancellationError();
-		}
-
-		const id = randomUUID();
-
-		const promise = new Promise<void>((resolve, reject) => {
-			// Register cancellation handler to interrupt R execution
-			const cancelDisp = token?.onCancellationRequested(async () => {
-				await positron.runtime.interruptSession(this._session.metadata.sessionId);
-				reject(new vscode.CancellationError());
-				disp.dispose();
-			});
-
-			const disp = this._session.onDidReceiveRuntimeMessage((msg) => {
-				if (msg.parent_id !== id) {
-					return;
-				}
-
-				if (msg.type === positron.LanguageRuntimeMessageType.State) {
-					const stateMsg = msg as positron.LanguageRuntimeState;
-					if (stateMsg.state === positron.RuntimeOnlineState.Idle) {
-						resolve();
-						disp.dispose();
-						cancelDisp?.dispose();
-					}
-				}
-
-				if (msg.type === positron.LanguageRuntimeMessageType.Error) {
-					const errorMsg = msg as positron.LanguageRuntimeError;
-					reject(new Error(errorMsg.message));
-					disp.dispose();
-					cancelDisp?.dispose();
-				}
-			});
-		});
-
-		this._session.execute(
-			code,
-			id,
-			positron.RuntimeCodeExecutionMode.Silent,
-			positron.RuntimeErrorBehavior.Continue
-		);
-
+/** Rejects with a `CancellationError` as soon as `token` is cancelled; `promise` itself keeps running. */
+function raceCancellation<T>(promise: Promise<T>, token?: vscode.CancellationToken): Promise<T> {
+	if (!token) {
 		return promise;
 	}
+	return new Promise<T>((resolve, reject) => {
+		const listener = token.onCancellationRequested(() => reject(new vscode.CancellationError()));
+		promise.then(resolve, reject).finally(() => listener.dispose());
+	});
 }

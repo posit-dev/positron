@@ -9,7 +9,7 @@ import { Buffer } from 'node:buffer';
 import { createRequire } from 'node:module';
 import type { IProductConfiguration } from './vs/base/common/product.js';
 // --- Start Positron ---
-import { getPortableEnvOverride, normalizePortableEnv } from './bootstrap-portable-env.js';
+import { getPortableEnvOverride, setPositronPortableEnv } from './bootstrap-portable-env.js';
 // --- End Positron ---
 
 const require = createRequire(import.meta.url);
@@ -227,7 +227,7 @@ export function configurePortable(product: Partial<IProductConfiguration>): { po
 
 	function getPortableDataPath(): string {
 		// --- Start Positron ---
-		// Read POSITRON_PORTABLE first, with VSCODE_PORTABLE as a deprecated fallback.
+		// Read POSITRON_PORTABLE instead of VSCODE_PORTABLE.
 		// if (process.env['VSCODE_PORTABLE']) {
 		// 	return process.env['VSCODE_PORTABLE'];
 		// }
@@ -251,13 +251,13 @@ export function configurePortable(product: Partial<IProductConfiguration>): { po
 	const isTempPortable = isPortable && fs.existsSync(portableTempPath);
 
 	// --- Start Positron ---
-	// Normalize the portable signal to POSITRON_PORTABLE and always remove VSCODE_PORTABLE.
+	// Set the portable signal on POSITRON_PORTABLE instead of VSCODE_PORTABLE.
 	// if (isPortable) {
 	// 	process.env['VSCODE_PORTABLE'] = portableDataPath;
 	// } else {
 	// 	delete process.env['VSCODE_PORTABLE'];
 	// }
-	normalizePortableEnv(process.env, portableDataPath, isPortable);
+	setPositronPortableEnv(process.env, portableDataPath, isPortable);
 	// --- End Positron ---
 
 	if (isTempPortable) {

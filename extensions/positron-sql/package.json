@@ -14,7 +14,8 @@
   ],
   "activationEvents": [
     "onLanguage:sql",
-    "onLanguage:ggsql"
+    "onLanguage:ggsql",
+    "onCommand:sql.createNewFile"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -99,6 +100,13 @@
     },
     "commands": [
       {
+        "command": "sql.createNewFile",
+        "title": "%command.createNewFile.title%",
+        "shortTitle": "%command.createNewFile.shortTitle%",
+        "category": "SQL",
+        "enablement": "config.sql.enabled"
+      },
+      {
         "command": "sql.refreshDatabaseSchema",
         "title": "%command.refreshDatabaseSchema.title%",
         "category": "SQL",
@@ -178,7 +186,18 @@
       }
     ],
     "menus": {
+      "file/newFile": [
+        {
+          "command": "sql.createNewFile",
+          "group": "file",
+          "when": "config.sql.enabled && !virtualWorkspace"
+        }
+      ],
       "commandPalette": [
+        {
+          "command": "sql.createNewFile",
+          "when": "config.sql.enabled"
+        },
         {
           "command": "sql.refreshDatabaseSchema",
           "when": "config.sql.enabled"
@@ -207,7 +226,7 @@
     }
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile",
+    "vscode:prepublish": "pnpm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "build-analyzer": "node ./scripts/build-analyzer.mts",

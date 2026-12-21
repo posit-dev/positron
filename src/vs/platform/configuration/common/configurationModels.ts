@@ -210,7 +210,7 @@ export class ConfigurationModel implements IConfigurationModel {
 				}
 			}
 
-			contents[key] = contentsForKey;
+			json.setObjectProperty(contents, key, contentsForKey);
 		}
 
 		return new ConfigurationModel(contents, this.keys, this.overrides, undefined, this.logService);
@@ -218,13 +218,13 @@ export class ConfigurationModel implements IConfigurationModel {
 
 	private mergeContents(source: IStringDictionary<unknown>, target: IStringDictionary<unknown>): void {
 		for (const key of Object.keys(target)) {
-			if (key in source) {
+			if (Object.hasOwn(source, key)) {
 				if (types.isObject(source[key]) && types.isObject(target[key])) {
 					this.mergeContents(source[key] as IStringDictionary<unknown>, target[key] as IStringDictionary<unknown>);
 					continue;
 				}
 			}
-			source[key] = objects.deepClone(target[key]);
+			json.setObjectProperty(source, key, objects.deepClone(target[key]));
 		}
 	}
 
@@ -791,9 +791,8 @@ export class Configuration {
 
 	private _workspaceConsolidatedConfiguration: ConfigurationModel | null = null;
 	private _foldersConsolidatedConfigurations = new ResourceMap<ConfigurationModel>();
-	// --- Start PWB: Cache the policy overlay, keyed by the consolidated model it was built from ---
-	private _policyOverlaidConfigurations = new WeakMap<ConfigurationModel, ConfigurationModel>();
-	// --- End PWB ---
+	// Keyed by consolidated model identity, which changes whenever a consolidated cache is invalidated.
+	private _policyAppliedConfigurations = new WeakMap<ConfigurationModel, ConfigurationModel>();
 
 	constructor(
 		private _defaultConfiguration: ConfigurationModel,
@@ -833,7 +832,9 @@ export class Configuration {
 		}
 
 		if (!overrides.resource) {
+			// The configurations of folders contain the memory configuration too
 			this._workspaceConsolidatedConfiguration = null;
+			this._foldersConsolidatedConfigurations.clear();
 		}
 	}
 
@@ -893,14 +894,7 @@ export class Configuration {
 
 	updatePolicyConfiguration(policyConfiguration: ConfigurationModel): void {
 		this._policyConfiguration = policyConfiguration;
-		// --- Start PWB: Discard overlays built from the previous policy configuration ---
-		// Every other update method replaces the consolidated models, so their overlays fall out of the
-		// WeakMap on their own. A policy change leaves those models in place, so it has to invalidate here.
-		// The caller must treat `policyConfiguration` as immutable from here on, because the overlay is
-		// built from it only once. `PolicyConfiguration.update` satisfies this: it always builds a new
-		// model instead of changing the installed one.
-		this._policyOverlaidConfigurations = new WeakMap<ConfigurationModel, ConfigurationModel>();
-		// --- End PWB ---
+		this._policyAppliedConfigurations = new WeakMap<ConfigurationModel, ConfigurationModel>();
 	}
 
 	updateApplicationConfiguration(applicationConfiguration: ConfigurationModel): void {
@@ -1063,12 +1057,23 @@ export class Configuration {
 		return this._folderConfigurations;
 	}
 
+	get memoryConfiguration(): ConfigurationModel {
+		return this._memoryConfiguration;
+	}
+
+	get memoryConfigurationByResource(): ResourceMap<ConfigurationModel> {
+		return this._memoryConfigurationByResource;
+	}
+
 	private getConsolidatedConfigurationModel(section: string | undefined, overrides: IConfigurationOverrides, workspace: Workspace | undefined): ConfigurationModel {
 		let configurationModel = this.getConsolidatedConfigurationModelForResource(overrides, workspace);
 		// --- Start PWB: Apply policy before overrides so language-scoped policy keys participate in override flattening ---
+		// The upstream guard `this._policyConfiguration.getValue(section) !== undefined` cannot see
+		// language-scoped policy keys such as `[r]`, so it is dropped and the (cached) policy overlay is
+		// applied for every read while any policy is set.
 		// if (!this._policyConfiguration.isEmpty() && this._policyConfiguration.getValue(section) !== undefined) {
 		if (!this._policyConfiguration.isEmpty()) {
-			configurationModel = this.getPolicyOverlaidConfigurationModel(configurationModel);
+			configurationModel = this.getPolicyAppliedConfigurationModel(configurationModel);
 		}
 		if (overrides.overrideIdentifier) {
 			configurationModel = configurationModel.override(overrides.overrideIdentifier);
@@ -1077,29 +1082,18 @@ export class Configuration {
 		return configurationModel;
 	}
 
-	// --- Start PWB: Apply policy before overrides so language-scoped policy keys participate in override flattening ---
-	/**
-	 * Returns the given consolidated model with the policy configuration stamped on top of it.
-	 *
-	 * The upstream guard `this._policyConfiguration.getValue(section) !== undefined` cannot see
-	 * language-scoped policy keys such as `[r]`, so it is gone and this runs for every read while any
-	 * policy is set. Building the overlay deep-clones the whole configuration tree, which is far too
-	 * expensive per read, so the result is cached against the model it was built from. Reads then also
-	 * share one overlay instance, which lets `override()` reuse its own per-identifier cache.
-	 */
-	private getPolicyOverlaidConfigurationModel(configurationModel: ConfigurationModel): ConfigurationModel {
-		let policyOverlaidConfigurationModel = this._policyOverlaidConfigurations.get(configurationModel);
-		if (!policyOverlaidConfigurationModel) {
+	private getPolicyAppliedConfigurationModel(configurationModel: ConfigurationModel): ConfigurationModel {
+		let policyAppliedConfigurationModel = this._policyAppliedConfigurations.get(configurationModel);
+		if (!policyAppliedConfigurationModel) {
 			// clone by merging
-			policyOverlaidConfigurationModel = configurationModel.merge();
+			policyAppliedConfigurationModel = configurationModel.merge();
 			for (const key of this._policyConfiguration.keys) {
-				policyOverlaidConfigurationModel.setValue(key, this._policyConfiguration.getValue(key));
+				policyAppliedConfigurationModel.setValue(key, this._policyConfiguration.getValue(key));
 			}
-			this._policyOverlaidConfigurations.set(configurationModel, policyOverlaidConfigurationModel);
+			this._policyAppliedConfigurations.set(configurationModel, policyAppliedConfigurationModel);
 		}
-		return policyOverlaidConfigurationModel;
+		return policyAppliedConfigurationModel;
 	}
-	// --- End PWB ---
 
 	private getConsolidatedConfigurationModelForResource({ resource }: IConfigurationOverrides, workspace: Workspace | undefined): ConfigurationModel {
 		let consolidateConfiguration = this.getWorkspaceConsolidatedConfiguration();

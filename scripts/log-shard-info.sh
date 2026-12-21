@@ -62,7 +62,7 @@ fi
 
 if [ "$SHARD_TOTAL" -gt "1" ]; then
 	echo "--- Tests assigned to shard $SHARD_CURRENT/$SHARD_TOTAL ---"
-	TEST_LIST=$(eval "npx playwright test --project $PROJECT --shard $SHARD_CURRENT/$SHARD_TOTAL $GREP_ARG --list 2>&1" || true)
+	TEST_LIST=$(eval "pnpm exec playwright test --project $PROJECT --shard $SHARD_CURRENT/$SHARD_TOTAL $GREP_ARG --list 2>&1" || true)
 	TEST_COUNT_IN_SHARD=$(echo "$TEST_LIST" | grep -c "test\.ts" || echo "0")
 	echo "  • Test count: $TEST_COUNT_IN_SHARD"
 
@@ -77,7 +77,7 @@ if [ "$SHARD_TOTAL" -gt "1" ]; then
 	fi
 else
 	echo "--- Running all tests (no sharding) ---"
-	TEST_LIST=$(eval "npx playwright test --project $PROJECT $GREP_ARG --list 2>&1" || true)
+	TEST_LIST=$(eval "pnpm exec playwright test --project $PROJECT $GREP_ARG --list 2>&1" || true)
 	TEST_COUNT_IN_SHARD=$(echo "$TEST_LIST" | grep -c "test\.ts" || echo "0")
 	echo "  • Test count: $TEST_COUNT_IN_SHARD"
 fi

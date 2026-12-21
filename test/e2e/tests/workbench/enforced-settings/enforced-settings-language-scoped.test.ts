@@ -72,7 +72,7 @@ const ENFORCED_SETTINGS_JSON = JSON.stringify({
 const PROFILES_CONTENT = `[*]\npositron-enforced-settings = ${ENFORCED_SETTINGS_PATH}\n`;
 
 test.describe('Workbench: Language-scoped enforced settings', {
-	tag: [tags.WORKBENCH],
+	tag: [tags.WORKBENCH, tags.WORKBENCH_K8S],
 }, () => {
 
 	test.beforeAll('Configure [r]-scoped enforced settings and restart session', async function ({ app, runDockerCommand }) {

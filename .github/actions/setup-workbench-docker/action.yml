@@ -6,6 +6,10 @@ inputs:
     description: 'Host OS for the test container: "ubuntu24", "rocky9" or "opensuse15"'
     required: false
     default: 'ubuntu24'
+  launcher:
+    description: 'Where Workbench starts sessions: "local" (a process in the test container) or "k8s" (a pod in a k3d cluster on the runner)'
+    required: false
+    default: 'local'
   install-mode:
     description: 'Installation mode: "ci" for latest daily build or "ci-stable" for stable release. workbench-url overrides the build that this selects'
     required: false
@@ -87,10 +91,18 @@ runs:
 
     - name: Start Docker Compose Services
       shell: bash
+      env:
+        LAUNCHER: ${{ inputs.launcher }}
       run: |
+        case "$LAUNCHER" in
+          local) OVERLAY=() ;;
+          k8s)   OVERLAY=(-f docker/environments/wb-local/docker-compose.k8s.yml) ;;
+          *)     echo "::error::Unknown launcher input '${LAUNCHER}' (expected local or k8s)"; exit 1 ;;
+        esac
         docker compose \
           -p "${{ inputs.run-id }}" \
           -f docker/environments/wb-local/docker-compose.workbench.yml \
+          "${OVERLAY[@]}" \
           up -d
 
     - name: Setup workbench scripts
@@ -226,3 +238,32 @@ runs:
           sudo tail -n 30 /var/log/rstudio/launcher/* 2>/dev/null || echo "(absent)"
           exit 1
         '
+
+    # Same functions as `npm run pwb -- --launcher=k8s`. The session image is a
+    # second copy of the test image in the cluster node, so print the disk space.
+    - name: Set up the Kubernetes launcher
+      if: inputs.launcher == 'k8s'
+      shell: bash
+      env:
+        K3D_VERSION: v5.9.0
+      run: |
+        set -euo pipefail
+        case "$(uname -m)" in
+          x86_64)  K3D_ARCH=amd64 ;;
+          aarch64) K3D_ARCH=arm64 ;;
+          *)       echo "::error::No k3d build for $(uname -m)"; exit 1 ;;
+        esac
+        curl -fsSL -o /tmp/k3d "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-${K3D_ARCH}"
+        sudo install -m 755 /tmp/k3d /usr/local/bin/k3d
+        df -h / /var/lib/docker 2>/dev/null || true
+        SCRIPT_DIR="$PWD/docker/environments/wb-local"
+        source "$SCRIPT_DIR/workbench-local-k8s.sh"
+        if ! wb_k8s_up; then
+          echo "::error::The Kubernetes launcher setup failed"
+          docker exec "$WB_K8S_NODE" kubectl get nodes,pods -A 2>&1 || true
+          docker exec test bash -c 'sudo tail -n 40 /var/log/rstudio/launcher/*.log' 2>&1 || true
+          df -h / /var/lib/docker 2>/dev/null || true
+          exit 1
+        fi
+        df -h / /var/lib/docker 2>/dev/null || true
+        docker exec "$WB_K8S_NODE" kubectl get nodes

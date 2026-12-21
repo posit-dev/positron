@@ -30,10 +30,22 @@ export const isSetVariable = (name: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*
 // fileURLToPath, not URL.pathname: on Windows the pathname is /C:/..., which
 // path functions read as C:\C:\..., and it keeps a space as %20 everywhere.
 const here = dirname(fileURLToPath(import.meta.url));
-const repo = resolve(here, '../../../..');
 // The CLI's own script, run with this Node: on Windows execFileSync cannot
 // start node_modules/.bin/playwright-cli, a shell script there (ENOENT).
-const cliScript = join(repo, 'node_modules/@playwright/cli/playwright-cli.js');
+const CLI_SCRIPT = 'node_modules/@playwright/cli/playwright-cli.js';
+/**
+ * `from`'s checkout root, or the folder holding it when only that has the CLI:
+ * CI's .harness copy has no node_modules and sits inside the PR's checkout.
+ * Nothing further up: a checkout needs its own node_modules (or CI's layout),
+ * else the helpers fall back to playwright-cli on PATH.
+ */
+export function findRepo(from: string): string {
+	const root = resolve(from, '../../../..');
+	const parent = dirname(root);
+	return !existsSync(join(root, CLI_SCRIPT)) && existsSync(join(parent, CLI_SCRIPT)) ? parent : root;
+}
+const repo = findRepo(here);
+const cliScript = join(repo, CLI_SCRIPT);
 const [cli, ...cliArgs] = existsSync(cliScript) ? [process.execPath, cliScript] : ['playwright-cli'];
 /** Runs a playwright-cli command the way the helpers do; test/ uses it too. */
 export function playwrightCli(args: string[], options: SpawnSyncOptions = {}): SpawnSyncReturns<string> {
@@ -260,7 +272,8 @@ export interface Parsed { session: string; flags: Record<string, string | true>;
  * Parses --flag VALUE, --flag=VALUE and bare --switch; values follow the flags
  * listed. Positional arguments beyond `most` are a usage error (exit 2), so a
  * stray word is refused rather than typed or run; `most` is a count, or a count
- * per command word (the first positional, counted too). A command word not
+ * per command word (the first positional, counted too); where `most` is 0 the
+ * error says the command takes none (takesNone). A command word not
  * listed is left to the command. A flag that is neither in `withValue` nor in
  * `switches` (the flags that take no value; --help always counts) is a usage
  * error too, so a misspelled flag (--clera, --usr) is refused rather than
@@ -289,9 +302,22 @@ export function parse(argv: string[], withValue: string[], most: number | Record
 		if (bare) { throw new Exit(2, { ok: false, error: `--${bare} needs a value` }); }
 	}
 	const max = typeof most === 'number' ? most : most[rest[0]] ?? Infinity;
-	if (!flags.help && rest.length > max) { throw new Exit(2, { ok: false, error: `unexpected argument ${JSON.stringify(rest[max])}${max ? ` after ${JSON.stringify(rest.slice(0, max).join(' '))}` : ''}; see --help for the arguments and flags it takes` }); }
+	if (!flags.help && rest.length > max) { throw new Exit(2, { ok: false, error: max === 0 ? takesNone(rest[0], [...withValue, ...switches.filter(f => f !== 'help')]) : `unexpected argument ${JSON.stringify(rest[max])} after ${JSON.stringify(rest.slice(0, max).join(' '))}; see --help for the arguments and flags it takes` }); }
 	const session = String(flags.session ?? process.env.PW_SESSION ?? '');
 	return { session, flags, rest };
+}
+
+/**
+ * The error for an argument given to a command that takes none (notifications.sh
+ * list): names the flags, the script's first Usage line and what its header says
+ * it does. check.ts holds every dp.ts command to a .sh of its name.
+ */
+function takesNone(word: string, flags: string[]): string {
+	const script = `${process.argv[2]}.sh`;
+	const head = header(join(here, script));
+	const first = head.match(/^\s+scripts\/(\S+\.sh\b.*)$/m)?.[1].trim();
+	const does = head.replace(/\s+/g, ' ').match(/^.*?\.(?=\s|$)/)?.[0];
+	return `unexpected argument ${JSON.stringify(word)}: ${script} takes no command or other argument, only flags (${flags.map(f => `--${f}`).join(', ')}); its first Usage line, "${first}", does what its --help opens with: "${does}"`;
 }
 
 /** A script's header: the comment block under its #! line, without the "# ". */

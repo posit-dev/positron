@@ -37,7 +37,11 @@
 #             From Active Editor, ...), and it shows no zoom by name. With
 #             no buttons found, "toolbarNote" says why: a window in compact
 #             mode (a plot opened in a new window) shows none, or the editor
-#             has no action bar the helper can find
+#             has no action bar the helper can find. When read finds no
+#             Plots view, its error says whether the active editor tab
+#             shows a plot (read it with --editor) and lists the other
+#             windows by number (window.sh select N), where a plot moved
+#             to a new window or the Plots Gallery is
 #
 # Sizes and zoom: the zoom levels count device pixels. 100% draws each of the
 # image's pixels as one CSS pixel, so with devicePixelRatio 2 a 100% plot

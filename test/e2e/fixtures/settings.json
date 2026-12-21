@@ -1,7 +1,7 @@
 {
 	"python.createEnvironment.promptOnInterpreterSelect": false,
 	"interpreters.startupBehavior": "manual",
-	"positron.r.kernel.logLevel": "trace",
+	"r.kernel.logLevel": "trace",
 	"python.languageServerLogLevel": "debug",
 	"remote.autoForwardPortsFallback": 0,
 	"files.simpleDialog.enable": true,

@@ -358,7 +358,7 @@ async function main() {
 			candidates: verdict === 'ambiguous' ? matches.map(c => ({ dir: c.dir, failed: c.failed })) : compact,
 			selected: null,
 			nextStep: {
-				'no-results': 'No local run artifacts. Run the test, then re-run this script: npx playwright test <spec> --project e2e-electron --grep \'<test name>\'',
+				'no-results': 'No local run artifacts. Run the test, then re-run this script: pnpm exec playwright test <spec> --project e2e-electron --grep \'<test name>\'',
 				'no-failure': 'Artifacts exist but nothing failed. Re-run the test (add --repeat-each=N for a flake), then re-run this script.',
 				'ambiguous': 'Several runs match. Ask which, then pass --dir <exact dir>.',
 			}[verdict],

@@ -120,6 +120,9 @@ export class PositronConnectionsService extends Disposable implements IPositronC
 		this._register(this.runtimeSessionService.onDidStartRuntime((runtime) => {
 			this.attachRuntime(runtime);
 		}));
+		this._register(this.runtimeSessionService.onDidDeleteRuntimeSession(sessionId => {
+			this.watchConnectionsListeners.deleteAndDispose(sessionId);
+		}));
 
 		this.addStoredConnections().catch((e) => {
 			this.logService.error('Error while adding stored connections', e);
@@ -491,7 +494,11 @@ export class PositronConnectionsService extends Disposable implements IPositronC
 	}
 
 	attachRuntime(session: ILanguageRuntimeSession) {
-		this._register(session.onDidCreateClientInstance(async ({ message, client }) => {
+		// The session is attached again each time it reconnects; replace the
+		// listener of the previous attach.
+		const store = new DisposableStore();
+		this.watchConnectionsListeners.set(session.sessionId, store);
+		store.add(session.onDidCreateClientInstance(async ({ message, client }) => {
 			if (client.getClientType() !== RuntimeClientType.Connection) {
 				return;
 			}

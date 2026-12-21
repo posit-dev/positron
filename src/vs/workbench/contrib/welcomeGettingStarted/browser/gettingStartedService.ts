@@ -38,6 +38,8 @@ import { IWorkbenchLayoutService, Parts } from '../../../services/layout/browser
 import { extensionDefaultIcon } from '../../../services/extensionManagement/common/extensionsIcons.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { GettingStartedInput } from './gettingStartedInput.js';
+import { resetAgentsWindowGraphicHidden } from '../../chat/browser/agentSessions/agentsWindowGraphic.js';
+import { resetWelcomeSignInCardHidden } from '../../chat/browser/agentSessions/welcomeSignInCard.js';
 // --- Start Positron ---
 import { JUPYTER_EXTENSION_ID } from '../../notebook/browser/notebookBrowser.js';
 import { isHiddenWalkthrough } from '../common/positronHiddenWalkthroughs.js';
@@ -455,8 +457,7 @@ export class WalkthroughsService extends Disposable implements IWalkthroughsServ
 		this.storageService.store(walkthroughMetadataConfigurationKey, JSON.stringify([...this.metadata.entries()]), StorageScope.PROFILE, StorageTarget.USER);
 
 		const hadLastFoucs = await this.hostService.hadLastFocus();
-		const startupEditor = this.configurationService.getValue<string>('workbench.startupEditor');
-		if (hadLastFoucs && sectionToOpen && this.configurationService.getValue<string>('workbench.welcomePage.walkthroughs.openOnInstall') && startupEditor !== 'agentSessionsWelcomePage') {
+		if (hadLastFoucs && sectionToOpen && this.configurationService.getValue<string>('workbench.welcomePage.walkthroughs.openOnInstall')) {
 			type GettingStartedAutoOpenClassification = {
 				owner: 'lramos15';
 				comment: 'When a walkthrough is opened upon extension installation';
@@ -775,6 +776,8 @@ registerAction2(class extends Action2 {
 			JSON.stringify([]),
 			StorageScope.PROFILE,
 			StorageTarget.USER);
+		resetAgentsWindowGraphicHidden(storageService);
+		resetWelcomeSignInCardHidden(storageService);
 
 		storageService.store(
 			walkthroughMetadataConfigurationKey,

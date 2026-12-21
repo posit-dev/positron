@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { REPO_URL, SEVERITY_LABEL } from '../../../.claude/skills/exploratory-test/renderer/page/page-common.mjs';
 import { escapeHtml, safeUrl } from '../../../.claude/skills/exploratory-test/renderer/shared/text.mjs';
-import { accordion, day, FONTS, footer, inlineJson, inlineScript, rangeText, resolveRange, runUrl, SHARED_CONSTS, SHARED_VIEW, SHELL_CSS, SHELL_SCRIPT, topRow } from './explore-pages.mjs';
+import { accordion, barColumns, barKey, day, fitsLabel, FONTS, footer, inlineJson, inlineScript, rangeText, resolveRange, rowBar, runUrl, SHARED_CONSTS, SHARED_VIEW, SHELL_CSS, SHELL_SCRIPT, topRow } from './explore-pages.mjs';
 
 // In bar order; `triaged` puts it under the Triaged bracket, `rule` is its row in the counting panel.
 const OUT = [
@@ -76,40 +76,44 @@ function bar(rows) {
 	const awaiting = count(rows, 'awaiting');
 	const brackets = [
 		k ? `<div class="bracket triaged" style="grid-column:1 / span ${k}"><b>Triaged</b><span>${total - awaiting}</span></div>` : '',
-		awaiting ? `<div class="bracket awaiting" style="grid-column:span 1"><b>Awaiting</b><span>${awaiting}</span></div>` : '',
+		awaiting ? `<div class="bracket awaiting" style="grid-column:${k ? k + 2 : 1} / span 1"><b>Awaiting</b><span>${awaiting}</span></div>` : '',
 	].join('');
-	const segs = present.map(o => {
+	const fits = o => fitsLabel(o.label, count(rows, o.key), total, present.length, k > 0 && k < present.length);
+	const segs = present.map((o, i) => {
 		const n = count(rows, o.key);
-		return `<a class="seg o-${o.key}" href="#issues" data-out="${o.key}" aria-label="${n} ${o.label}, ${pct(n, total)} of findings. List them.">${n}${n / total >= 0.15 ? `<span>${o.label}</span>` : ''}</a>`;
+		// Awaiting starts after the spacer column, and rounds its own left corners.
+		const start = k && i === k ? ` g2" style="grid-column-start:${k + 2}` : '';
+		return `<a class="seg o-${o.key}${fits(o) ? ' fit' : ''}${start}" href="#issues" data-out="${o.key}" data-key="${o.key}" aria-label="${n} ${o.label}, ${pct(n, total)} of findings. List them."><span class="cnt">${n}</span><span class="lbl">${o.label}</span></a>`;
 	}).join('');
 	const details = present.map(o => {
 		const n = count(rows, o.key);
 		return `<div class="seg-detail" data-for="${o.key}" hidden><span class="hero" style="color:${o.hero}">${pct(n, total)}</span>`
 			+ `<div><div class="what">${o.label}</div><div class="def">${escapeHtml(o.def)}</div></div></div>`;
 	}).join('');
-	return `<div class="all" style="grid-template-columns:${present.map(o => `minmax(0, ${count(rows, o.key)}fr)`).join(' ')}">
+	return `<div class="all" style="grid-template-columns:${barColumns(present.map(o => count(rows, o.key)), k)}">
 <div class="brackets">${brackets}</div>
 <div class="bar big">${segs}</div>
-<div class="under" aria-live="polite">${details}</div>
+<div class="under" aria-live="polite">${details}${barKey(present.map(o => ({ key: o.key, label: o.label, fits: fits(o) })), k)}</div>
 </div>`;
 }
 
-/** A row's small bar, on a scale shared with its section: each segment lists those issues. */
-function rowBar(list, max, f) {
-	const segs = OUT.filter(o => count(list, o.key)).map((o, i) => {
+/** A row's small bar, on a scale shared with its section, Awaiting triage as its tail: each segment lists those issues. */
+function issueBar(list, max, f) {
+	const part = o => {
 		const n = count(list, o.key);
 		const name = `${n} ${o.label}${SEP}${escapeHtml(f.name)}. List them.`;
-		return `<button type="button" class="seg o-${o.key}${o.key === 'awaiting' && i ? ' apart' : ''}" style="flex:${n} 1 0" data-out="${o.key}"`
-			+ `${f.sev ? ` data-sev="${f.sev}"` : ''}${f.area ? ` data-area="${escapeHtml(f.area)}"` : ''} aria-label="${name}" title="${name}">${n}</button>`;
-	}).join('');
-	return `<span class="row-bar" style="width:${list.length / max * 100}%">${segs}</span>`;
+		return { n, cls: `o-${o.key}`, title: name, attrs: ` type="button" data-out="${o.key}"${f.sev ? ` data-sev="${f.sev}"` : ''}${f.area ? ` data-area="${escapeHtml(f.area)}"` : ''} aria-label="${name}"` };
+	};
+	const present = OUT.filter(o => count(list, o.key));
+	const tail = present.find(o => !o.triaged);
+	return rowBar(present.filter(o => o.triaged).map(part), tail ? part(tail) : null, list.length / max, 'button');
 }
 
 function barTable(first, groups, note) {
 	const max = Math.max(...groups.map(g => g.list.length));
 	return `<div class="table" role="table">
 <div class="trow cols" role="row"><span class="name" role="columnheader">${first}</span><span class="n" role="columnheader">Findings</span><span class="grow" role="columnheader">Where they stand</span></div>
-${groups.map(g => `<div class="trow" role="row"><span class="name" role="rowheader">${g.head}</span><span class="n" role="cell">${g.list.length}</span><span class="grow" role="cell">${rowBar(g.list, max, g.f)}</span></div>`).join('\n')}
+${groups.map(g => `<div class="trow" role="row"><span class="name" role="rowheader">${g.head}</span><span class="n" role="cell">${g.list.length}</span><span class="grow" role="cell">${issueBar(g.list, max, g.f)}</span></div>`).join('\n')}
 </div>
 <p class="foot">${note}</p>`;
 }
@@ -202,7 +206,7 @@ export function renderView(rows, { now, range, filter = {} }) {
 }
 
 // The browser's copy of the view, so it renders the same markup as the server.
-const VIEW_FNS = { escapeHtml, safeUrl, ...SHARED_VIEW, count, plural, pct, daysBetween, outLabel, sevLabel, sevPill, areasOf, byVersion, matches, header, bar, rowBar, barTable, bySeverity, byFeature, tally, breakdown, age, renderIssueRow, sortDate, issueList, renderView };
+const VIEW_FNS = { escapeHtml, safeUrl, ...SHARED_VIEW, count, plural, pct, daysBetween, outLabel, sevLabel, sevPill, areasOf, byVersion, matches, header, bar, issueBar, barTable, bySeverity, byFeature, tally, breakdown, age, renderIssueRow, sortDate, issueList, renderView };
 export const VIEW_SOURCE = [
 	...Object.entries({ ...SHARED_CONSTS, SEVERITY_LABEL, OUT, NO_SEV, NO_AREA, SEP, NONE }).map(([k, v]) => `const ${k} = ${JSON.stringify(v)};`),
 	...Object.entries(VIEW_FNS).map(([k, f]) => `const ${k} = ${f};`),
@@ -239,10 +243,8 @@ const CSS = `
 .table .cols{min-height:0;padding:0 0 8px;border-bottom:1px solid #2B2A27}
 .table .name{flex:0 0 160px;font-size:14px;font-weight:500}.table .n{flex:0 0 96px;font-size:13px;color:#5A5751}.table .grow{flex:1 1 280px;min-width:0;height:24px}
 .table .cols .n,.table .cols .grow{height:auto;font-size:12px;color:#6B6862}
-.row-bar{height:100%;display:flex;gap:2px}
-.row-bar .seg{min-width:0;padding:0;border:0;cursor:pointer}
-.row-bar .o-awaiting{border:1.5px dashed #B5B1A7}.row-bar .apart{margin-left:6px}
-.row-bar .seg:hover{filter:brightness(.96)}.row-bar .seg:focus-visible{outline:2px solid #2B2A27;outline-offset:1px}
+.rbar .seg{border:0;cursor:pointer}.rbar .o-awaiting{border:1.5px dashed #B5B1A7}
+.rbar .seg:hover{filter:brightness(.96)}.rbar .seg:focus-visible{outline:2px solid #2B2A27;outline-offset:1px}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
 .pill .dot{width:6px;height:6px;border-radius:50%}
 .sev-major{background:#FBECE9;color:#A12C1F}.sev-major .dot{background:#D1492F}
@@ -287,6 +289,7 @@ const render = () => {
 	$('.head').innerHTML = view.head;
 	$('.slot').innerHTML = view.bar;
 	$('.view').innerHTML = view.body;
+	fitBar();
 	Object.entries(chosen).forEach(([id, open]) => { const b = $('.acc[aria-controls="' + id + '"]'); if (b) { setOpen(b, open); } });
 };
 const apply = (param, write) => {

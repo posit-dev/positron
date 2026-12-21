@@ -144,12 +144,17 @@ export class UserSettings {
 		// Without the smoke-test flag (Workbench) the file opens in a modal editor, which has no tab.
 		const modal = page.getByRole('dialog', { name: /settings\.json$/ });
 		await expect(tab.or(modal)).toBeVisible();
-		await this.hotKeys.save();
 		if (await modal.isVisible()) {
+			await this.hotKeys.save();
 			// A modal editor covers the workbench, so it never stays open.
 			await modal.getByRole('button', { name: /Close Modal Editor/ }).click();
 			await expect(modal).toHaveCount(0);
-		} else if (!keepOpen) {
+			return;
+		}
+		// The tab renders before the editor is active. Until then Cmd+W closes the window on macOS.
+		await expect(page.locator(`.editor-instance .monaco-editor[data-uri$="${USER_SETTINGS_FILENAME}"] :is(.native-edit-context, .inputarea)`)).toBeFocused();
+		await this.hotKeys.save();
+		if (!keepOpen) {
 			await this.hotKeys.closeTab();
 		}
 	}

@@ -6,12 +6,19 @@
 import { localize } from '../../../nls.js';
 import { ActionsOrientation } from '../../../base/browser/ui/actionbar/actionbar.js';
 import { IActivityService } from '../../services/activity/common/activity.js';
-import { IWorkbenchLayoutService, Parts } from '../../services/layout/browser/layoutService.js';
+import { IWorkbenchLayoutService, LayoutSettings, Parts } from '../../services/layout/browser/layoutService.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
-import { IDisposable, DisposableStore, Disposable, DisposableMap, combinedDisposable } from '../../../base/common/lifecycle.js';
+// --- Start Positron ---
+// import { IDisposable, DisposableStore, Disposable, DisposableMap, combinedDisposable } from '../../../base/common/lifecycle.js';
+import { IDisposable, DisposableStore, Disposable, DisposableMap, combinedDisposable, toDisposable } from '../../../base/common/lifecycle.js';
+// --- End Positron ---
 import { IColorTheme } from '../../../platform/theme/common/themeService.js';
 import { CompositeBar, ICompositeBarItem, CompositeDragAndDrop } from './compositeBar.js';
-import { Dimension, isMouseEvent } from '../../../base/browser/dom.js';
+// --- Start Positron ---
+// import { Dimension, isMouseEvent } from '../../../base/browser/dom.js';
+import { Dimension, isMouseEvent, trackFocus } from '../../../base/browser/dom.js';
+// --- End Positron ---
+import { mainWindow } from '../../../base/browser/window.js';
 import { createCSSRule } from '../../../base/browser/domStylesheets.js';
 import { asCSSUrl } from '../../../base/browser/cssValue.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../platform/storage/common/storage.js';
@@ -31,8 +38,11 @@ import { GestureEvent } from '../../../base/browser/touch.js';
 import { IPaneCompositePart } from './paneCompositePart.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { IViewsService } from '../../services/views/common/viewsService.js';
+import { RunOnceScheduler } from '../../../base/common/async.js';
 // --- Start Positron ---
 import { isNewUIEnabled } from '../../services/positronNewUI/common/newUIStartup.js';
+import { PositronRightColumnTabFocusedContext } from '../../services/positronNewUI/common/newUIContextKeys.js';
+import { PositronRecentSavedValues } from './positronRecentSavedValues.js';
 // --- End Positron ---
 
 interface IPlaceholderViewContainer {
@@ -93,6 +103,11 @@ export interface IPaneCompositeBarOptions {
 	 * applied once extensions register, without pinning anything.
 	 */
 	readonly positronDefaultOrder?: () => string[];
+	/**
+	 * Whether a tab can be closed, and stays closed until something opens its view group again.
+	 * Only the right column sets this, while the New UI is on.
+	 */
+	readonly positronClosableTabs?: boolean;
 	// --- End Positron ---
 }
 
@@ -111,10 +126,14 @@ export class PaneCompositeBar extends Disposable {
 	private readonly compositeActions = this._register(new DisposableMap<string, { activityAction: ViewContainerActivityAction; pinnedAction: ToggleCompositePinnedAction; badgeAction: ToggleCompositeBadgeAction; dispose: () => void }>());
 
 	private hasExtensionsRegistered: boolean = false;
+	private dimension: Dimension | undefined;
+	private needsSizeRecompute = false;
 
 	// --- Start Positron ---
 	/** Whether the tab row had saved state when it was created. */
 	private positronHadSavedState: boolean;
+	/** The tab states this window saved a moment ago. Only with closable tabs. */
+	private positronRecentSavedTabs: PositronRecentSavedValues | undefined;
 	// --- End Positron ---
 
 	constructor(
@@ -130,11 +149,13 @@ export class PaneCompositeBar extends Disposable {
 		@IContextKeyService protected readonly contextKeyService: IContextKeyService,
 		@IWorkbenchEnvironmentService private readonly environmentService: IWorkbenchEnvironmentService,
 		@IWorkbenchLayoutService protected readonly layoutService: IWorkbenchLayoutService,
+		@IConfigurationService configurationService: IConfigurationService,
 	) {
 		super();
 
 		// --- Start Positron ---
 		// Only a tab row with a default order uses this, so skip the read otherwise.
+		this.positronRecentSavedTabs = this.options.positronClosableTabs ? new PositronRecentSavedValues() : undefined;
 		this.positronHadSavedState = !this.options.positronDefaultOrder || this.storageService.get(this.options.pinnedViewContainersKey, StorageScope.PROFILE) !== undefined;
 		// --- End Positron ---
 
@@ -158,6 +179,19 @@ export class PaneCompositeBar extends Disposable {
 		// --- End Positron ---
 		this.onDidRegisterViewContainers(this.getViewContainers());
 		this.registerListeners();
+
+		if (this.options.recomputeSizes) {
+			// Measure after the Modern UI contribution has applied the new tab geometry.
+			const recomputeSizes = this._register(new RunOnceScheduler(() => {
+				this.needsSizeRecompute = true;
+				this.recomputeSizesIfVisible();
+			}, 0));
+			this._register(configurationService.onDidChangeConfiguration(e => {
+				if (e.affectsConfiguration(LayoutSettings.MODERN_UI) || e.affectsConfiguration(LayoutSettings.MODERN_UI_EDITOR_TAB_STYLE)) {
+					recomputeSizes.schedule();
+				}
+			}));
+		}
 	}
 	// --- Start Positron ---
 	override dispose(): void {
@@ -173,6 +207,10 @@ export class PaneCompositeBar extends Disposable {
 			orientation: this.options.orientation,
 			activityHoverOptions: this.options.activityHoverOptions,
 			preventLoopNavigation: this.options.preventLoopNavigation,
+			// --- Start Positron ---
+			positronClosableTabs: this.options.positronClosableTabs,
+			positronShowViewsList: focus => this.paneCompositePart.positronShowViewsList?.(focus),
+			// --- End Positron ---
 			openComposite: async (compositeId, preserveFocus) => {
 				return (await this.paneCompositePart.openPaneComposite(compositeId, !preserveFocus)) ?? null;
 			},
@@ -272,6 +310,10 @@ export class PaneCompositeBar extends Disposable {
 		this._register(this.paneCompositePart.onDidPaneCompositeOpen(e => this.onDidChangeViewContainerVisibility(e.getId(), true)));
 		this._register(this.paneCompositePart.onDidPaneCompositeClose(e => this.onDidChangeViewContainerVisibility(e.getId(), false)));
 
+		// Pinned view containers changed by another window. Also followed before extensions are
+		// registered, so that the bar never saves the pinned view containers it read before
+		this._register(this.storageService.onDidChangeValue(StorageScope.PROFILE, this.options.pinnedViewContainersKey, this._store)(() => this.updateCompositeBarItemsFromStorage(false)));
+
 		// Extension registration
 		this.extensionService.whenInstalledExtensionsRegistered().then(() => {
 			if (this._store.isDisposed) {
@@ -282,7 +324,6 @@ export class PaneCompositeBar extends Disposable {
 				this.updateCompositeBarItemsFromStorage(true);
 				this.saveCachedViewContainers();
 			}));
-			this._register(this.storageService.onDidChangeValue(StorageScope.PROFILE, this.options.pinnedViewContainersKey, this._store)(() => this.updateCompositeBarItemsFromStorage(false)));
 			// --- Start Positron ---
 			if (!this.positronHadSavedState) {
 				this.positronApplyDefaultOrder();
@@ -355,7 +396,19 @@ export class PaneCompositeBar extends Disposable {
 	}
 
 	create(parent: HTMLElement): HTMLElement {
-		return this.compositeBar.create(parent);
+		// --- Start Positron ---
+		// return this.compositeBar.create(parent);
+		const element = this.compositeBar.create(parent);
+		if (this.options.positronClosableTabs) {
+			// The key that closes a tab is bound only while focus is in the tab row.
+			const tabFocused = PositronRightColumnTabFocusedContext.bindTo(this.contextKeyService);
+			const focusTracker = this._register(trackFocus(element));
+			this._register(focusTracker.onDidFocus(() => tabFocused.set(true)));
+			this._register(focusTracker.onDidBlur(() => tabFocused.set(false)));
+			this._register(toDisposable(() => tabFocused.reset()));
+		}
+		return element;
+		// --- End Positron ---
 	}
 
 	private getCompositeActions(compositeId: string): { activityAction: ViewContainerActivityAction; pinnedAction: ToggleCompositePinnedAction; badgeAction: ToggleCompositeBadgeAction } {
@@ -393,7 +446,11 @@ export class PaneCompositeBar extends Disposable {
 
 			// Pin it by default if it is new
 			const cachedViewContainer = this.cachedViewContainers.filter(({ id }) => id === viewContainer.id)[0];
-			if (!cachedViewContainer) {
+			// --- Start Positron ---
+			// With closable tabs, a new view group has no tab until it is opened.
+			// if (!cachedViewContainer) {
+			if (!cachedViewContainer && !this.options.positronClosableTabs) {
+				// --- End Positron ---
 				this.compositeBar.pin(viewContainer.id);
 			}
 
@@ -465,7 +522,11 @@ export class PaneCompositeBar extends Disposable {
 			}
 		}
 
-		return { id, name, classNames, iconUrl, keybindingId };
+		// --- Start Positron ---
+		// A closable tab shows its name with the view group's icon before it, as an editor tab does.
+		// return { id, name, classNames, iconUrl, keybindingId };
+		return this.options.positronClosableTabs ? { id, name, classNames, iconUrl, keybindingId, positronTabIcon: icon } : { id, name, classNames, iconUrl, keybindingId };
+		// --- End Positron ---
 	}
 
 	private showOrHideViewContainer(viewContainer: ViewContainer): void {
@@ -563,7 +624,16 @@ export class PaneCompositeBar extends Disposable {
 	}
 
 	layout(width: number, height: number): void {
-		this.compositeBar.layout(new Dimension(width, height));
+		this.dimension = new Dimension(width, height);
+		this.compositeBar.layout(this.dimension);
+		this.recomputeSizesIfVisible();
+	}
+
+	private recomputeSizesIfVisible(): void {
+		if (this.needsSizeRecompute && this.dimension && this.dimension.width > 0 && this.dimension.height > 0 && this.layoutService.isVisible(this.part, mainWindow)) {
+			this.needsSizeRecompute = false;
+			this.compositeBar.recomputeSizes();
+		}
 	}
 
 	private getViewContainer(id: string): ViewContainer | undefined {
@@ -580,6 +650,16 @@ export class PaneCompositeBar extends Disposable {
 			return;
 		}
 
+		// --- Start Positron ---
+		// The main process reports this window's own saves back to it, a little late. After two
+		// quick tab changes, the first save can arrive here after the second, and taking it would
+		// undo the second change: a tab that just opened would close again. Keep the newer state.
+		if (this.positronRecentSavedTabs?.has(this.getStoredPinnedViewContainersValue())) {
+			this.setStoredPinnedViewContainersValue(this.pinnedViewContainersValue);
+			return;
+		}
+		// --- End Positron ---
+
 		this._placeholderViewContainersValue = undefined;
 		this._pinnedViewContainersValue = undefined;
 		this._cachedViewContainers = undefined;
@@ -593,7 +673,10 @@ export class PaneCompositeBar extends Disposable {
 				name: cachedViewContainer.name,
 				order: cachedViewContainer.order,
 				pinned: cachedViewContainer.pinned,
-				visible: cachedViewContainer.visible && !!this.getViewContainer(cachedViewContainer.id),
+				// Until extensions are registered, the bar shows the view containers of extensions from the cache
+				visible: this.hasExtensionsRegistered
+					? cachedViewContainer.visible && !!this.getViewContainer(cachedViewContainer.id)
+					: !this.shouldBeHidden(cachedViewContainer.id, cachedViewContainer),
 			});
 		}
 
@@ -607,7 +690,12 @@ export class PaneCompositeBar extends Disposable {
 						id: viewContainer.id,
 						name: typeof viewContainer.title === 'string' ? viewContainer.title : viewContainer.title.value,
 						order: compositeItem.order,
-						pinned: compositeItem.pinned,
+						// --- Start Positron ---
+						// With closable tabs, a profile with no saved tabs starts with none. The
+						// tabs of the profile the user left do not carry over.
+						// pinned: compositeItem.pinned,
+						pinned: compositeItem.pinned && !(this.options.positronClosableTabs && this.storageService.get(this.options.pinnedViewContainersKey, StorageScope.PROFILE) === undefined),
+						// --- End Positron ---
 						visible: compositeItem.visible,
 					});
 				} else {
@@ -615,7 +703,11 @@ export class PaneCompositeBar extends Disposable {
 						id: viewContainer.id,
 						name: typeof viewContainer.title === 'string' ? viewContainer.title : viewContainer.title.value,
 						order: viewContainer.order,
-						pinned: true,
+						// --- Start Positron ---
+						// With closable tabs, a new view group has no tab until it is opened.
+						// pinned: true,
+						pinned: !this.options.positronClosableTabs,
+						// --- End Positron ---
 						visible: !this.shouldBeHidden(viewContainer),
 					});
 				}
@@ -634,6 +726,9 @@ export class PaneCompositeBar extends Disposable {
 		this.compositeBar.setCompositeBarItems(newCompositeItems);
 
 		// --- Start Positron ---
+		// Another window can close the tab of the view group this window shows.
+		this.compositeBar.positronCloseActiveWithoutTab();
+
 		// A profile switch can land on a profile with no saved state for this
 		// tab row. Start it from the default order, as at startup.
 		if (!retainExisting && this.options.positronDefaultOrder && this.storageService.get(this.options.pinnedViewContainersKey, StorageScope.PROFILE) === undefined) {
@@ -655,6 +750,11 @@ export class PaneCompositeBar extends Disposable {
 	// --- End Positron ---
 
 	private saveCachedViewContainers(): void {
+		// The stored value can change before the bar learns about it. For example, storage applies all changes of another
+		// window before it reports them, so a view container that moved here is reported before the pinned view containers
+		// that the other window saved with it. The stored value wins, as for a change of the bar
+		this.updateCompositeBarItemsFromStorage(false);
+
 		const state: ICachedViewContainer[] = [];
 
 		const compositeItems = this.compositeBar.getCompositeBarItems();
@@ -677,7 +777,13 @@ export class PaneCompositeBar extends Disposable {
 					isBuiltin: !viewContainer.extensionId
 				});
 			} else {
-				state.push({ id: compositeItem.id, name: compositeItem.name, pinned: compositeItem.pinned, order: compositeItem.order, visible: false, isBuiltin: false });
+				// Until extensions are registered, a view container of an extension keeps what the cache knows about it.
+				// Otherwise the bar would hide it when it reads the saved state again, for example after another window
+				// changed the pinned view containers
+				const cachedViewContainer = this.hasExtensionsRegistered ? undefined : this.cachedViewContainers.find(({ id }) => id === compositeItem.id);
+				state.push(cachedViewContainer
+					? { ...cachedViewContainer, pinned: compositeItem.pinned, order: compositeItem.order }
+					: { id: compositeItem.id, name: compositeItem.name, pinned: compositeItem.pinned, order: compositeItem.order, visible: false, isBuiltin: false });
 			}
 		}
 
@@ -766,6 +872,9 @@ export class PaneCompositeBar extends Disposable {
 	}
 
 	private setStoredPinnedViewContainersValue(value: string): void {
+		// --- Start Positron ---
+		this.positronRecentSavedTabs?.add(value);
+		// --- End Positron ---
 		this.storageService.store(this.options.pinnedViewContainersKey, value, StorageScope.PROFILE, StorageTarget.USER);
 	}
 

@@ -17,7 +17,7 @@ test.describe('Layouts', { tag: [tags.LAYOUTS, tags.WIN] }, () => {
 
 	test.describe('Stacked Layout', () => {
 
-		test('Verify Stacked Layout displays Console, Terminal, and Auxiliary Sections in correct order', { tag: [tags.WEB, tags.CROSS_BROWSER, tags.WORKBENCH, tags.JUPYTER] }, async function ({ app }) {
+		test('Verify Stacked Layout displays Console, Terminal, and Auxiliary Sections in correct order', { tag: [tags.WEB, tags.CROSS_BROWSER, tags.WORKBENCH, tags.WORKBENCH_K8S, tags.JUPYTER] }, async function ({ app }) {
 			const layouts = app.workbench.layouts;
 
 			await app.code.driver.currentPage.setViewportSize({ width: 1400, height: 1000 });
@@ -62,7 +62,7 @@ test.describe('Layouts', { tag: [tags.LAYOUTS, tags.WIN] }, () => {
 
 	test.describe('Side-by-side Layout', () => {
 
-		test('Verify Side-by-Side Layout collapses Sidebar and Panel while arranging Console, Variables, and Plots', { tag: [tags.WEB, tags.CROSS_BROWSER, tags.WORKBENCH, tags.JUPYTER] }, async function ({ app }) {
+		test('Verify Side-by-Side Layout collapses Sidebar and Panel while arranging Console, Variables, and Plots', { tag: [tags.WEB, tags.CROSS_BROWSER, tags.WORKBENCH, tags.WORKBENCH_K8S, tags.JUPYTER] }, async function ({ app }) {
 
 			const layouts = app.workbench.layouts;
 
@@ -104,7 +104,7 @@ test.describe('Layouts', { tag: [tags.LAYOUTS, tags.WIN] }, () => {
 
 	test.describe('Notebook Layout', () => {
 
-		test('Verify Notebook Layout collapses Panel by default and expands correctly', { tag: [tags.WEB, tags.CROSS_BROWSER, tags.WORKBENCH, tags.JUPYTER] }, async function ({ app }) {
+		test('Verify Notebook Layout collapses Panel by default and expands correctly', { tag: [tags.WEB, tags.CROSS_BROWSER, tags.WORKBENCH, tags.WORKBENCH_K8S, tags.JUPYTER] }, async function ({ app }) {
 
 			const layouts = app.workbench.layouts;
 
@@ -156,7 +156,7 @@ test.describe('Layouts', { tag: [tags.LAYOUTS, tags.WIN] }, () => {
 		});
 
 
-		test('Verify Assistant Layout displays all three main parts and opens the legacy chat view', { tag: [tags.WEB, tags.CROSS_BROWSER, tags.WORKBENCH, tags.JUPYTER] }, async function ({ app, settings }) {
+		test('Verify Assistant Layout displays all three main parts and opens the legacy chat view', { tag: [tags.WEB, tags.CROSS_BROWSER, tags.WORKBENCH, tags.WORKBENCH_K8S, tags.JUPYTER] }, async function ({ app, settings }) {
 			const layouts = app.workbench.layouts;
 
 			// Pin the legacy fallback branch (Posit Assistant disabled)

@@ -35,7 +35,7 @@ build also uses:
   rebase that bumps one is enough.
 - `.build/electron`: deleted and re-downloaded when the Electron version does
   not match.
-- `out/`: when it is absent, pre-launch runs `npm run compile`, which competes
+- `out/`: when it is absent, pre-launch runs `pnpm run compile`, which competes
   with the build daemons.
 
 An interrupted pre-launch can leave a built-in extension deleted or half
@@ -43,8 +43,8 @@ written, and your normal build then fails to start. Do not interrupt the script
 while it reports pre-launch. To repair:
 
 ```bash
-npm run download-builtin-extensions
-npm run electron
+pnpm run download-builtin-extensions
+pnpm run electron
 ```
 
 ## Platforms
@@ -93,6 +93,23 @@ To drive a packaged build (a daily or a release) instead of the checkout,
 pass its executable with `--app`, such as
 `launch.sh --app <dir>/Positron.app/Contents/MacOS/Positron -- ...`. It gets
 the same profile copy, ports and logs, and pre-launch does not run.
+
+To drive Positron Web instead of the desktop app, add `--web` (macOS and
+Linux). It starts the checkout's web server on the profile copy and a Chromium
+on the server's URL, and `cdpPort` is that browser's, so attach, every helper
+and `stop.sh` work as below; `stop.sh` stops the server and its kernels too.
+`--folder-uri` opens the folder and `--log` goes to the server; other app
+arguments go to the browser. It needs a license (the header says where it
+looks), and `--app`, `--agents`, `--reuse-profile` and `--file-uri` do not
+apply. Web differs from the desktop app in ways the helpers cannot hide: no
+native file dialogs or system clipboard, browser shortcuts (Ctrl+W) never
+reach the browser through CDP, and the window's own logs and state are in the
+browser, not in `runDir` (`logs/` holds the server's). Web also saves edits
+after a delay by default (`files.autoSave`), so a file seldom shows as unsaved,
+and a reload with a session running raises the browser's "Leave site?" prompt,
+which `window.sh` answers and reports as `leaveSitePrompt`. `settings.sh
+--user` is refused there: that window never picks up its user settings file
+changed on disk; set the workspace's instead.
 
 Attach Playwright under a literal session name, and use that name in every
 command and helper (`--session positron`):
@@ -190,6 +207,8 @@ All in `.claude/skills/drive-positron/scripts/`.
 | Stop it and remove its run directory | `stop.sh` |
 | Launch again warm, from the last run's profile | `reseed.sh` |
 | Give a run its own Python venv to install into | `run-venv.sh` |
+| Install Environment Modules and write modulefiles (CI only: it refuses on a developer's machine) | `env-modules.sh` |
+| Set up Remote SSH to this machine with the checkout's own server (CI and Linux only: it refuses on a developer's machine) | `remote-ssh.sh` |
 | Find servers a run left listening | `listeners.sh --save`, then `--diff` |
 | Run a Command Palette command, or check one is listed | `palette-run.sh` (`--dry-run`) |
 | Open a workspace file | `open-file.sh` |
@@ -300,7 +319,15 @@ A finding that depends on one of these is about the harness, not the product:
   its look.
 - The app runs with umask 077, so files it saves are mode 600.
 - Workspace trust is off, the keychain is mocked, Welcome is skipped, and the
-  first-run prompts are suppressed (see the `launch.sh` header).
+  first-run prompts are suppressed (see the `launch.sh` header). For Restricted
+  Mode, launch with `--workspace-trust`.
+- The window has the display's device pixel ratio: 1 in CI, 2 on a Retina
+  Mac. For another, pass `--force-device-scale-factor=2` after the `--`; the
+  window then opens maximized.
+- The key only a source build binds to Reload Window (Ctrl+R, Cmd+R on macOS)
+  is removed, so Ctrl+R does what it does in a release build: on Linux and
+  Windows it opens the console's Reverse History Search. Reload with
+  `window.sh reload`.
 - A terminal created while hidden, or a window resized through CDP, can draw
   text at the wrong size. Compare with a terminal opened by hand at the same
   size before reporting it.
@@ -357,7 +384,7 @@ A finding that depends on one of these is about the harness, not the product:
 - **Keys stop working in every editor** (`editor.sh key` fails with "the key
   changed nothing"; cursor, text and unsaved state stay as they were):
   `window.sh reload` clears it.
-- **A built-in extension does not load:** `npm run gulp compile-extensions`. Do
+- **A built-in extension does not load:** `pnpm run gulp compile-extensions`. Do
   not rely on `watch-extensions` when another extension stops the watch task.
 - **Confirm an instance is gone:** `curl -sf -o /dev/null
   "http://127.0.0.1:$CDP_PORT/json/version" && echo running || echo stopped`

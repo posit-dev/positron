@@ -16,7 +16,7 @@ describe('ShadowDomContent', () => {
 		const host = container.firstElementChild as HTMLElement;
 
 		expect(host.shadowRoot).not.toBeNull();
-		// eslint-disable-next-line no-restricted-syntax -- shadow DOM content is not reachable via Testing Library queries
+		// eslint-disable-next-line eslint-js/no-restricted-syntax -- shadow DOM content is not reachable via Testing Library queries
 		expect(host.shadowRoot!.querySelector('.gt')?.textContent).toBe('cell');
 	});
 

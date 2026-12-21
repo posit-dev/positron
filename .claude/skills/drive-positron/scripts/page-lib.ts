@@ -23,6 +23,14 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 	// description ("Extensions (Ctrl+Shift+X) - 1 requires restart"), as VS Code's
 	// CompositeBarActionViewItem.computeTitle joins them.
 	const keysAndBadges = '(?:\\s*\\(.*\\))?(?:\\s-\\s.*)?';
+	// A menu item's shortcut after its label, with no brackets: "Copy Path Ctrl+Alt+C",
+	// "Copy Path \u2325\u2318C" on macOS (Positron's own menus space the symbols:
+	// "\u2325 \u2318 C"), "F5", or a chord ("Ctrl+K Ctrl+O", "Ctrl+K F"). The first step
+	// needs a modifier, or is a function key or a macOS key symbol ("Rename... \u21a9",
+	// "Delete \u232b"), so "Copy" never reaches "Copy Path".
+	const key = '(?:F\\d{1,2}|[a-z0-9]|enter|return|escape|esc|tab|space|backspace|delete|del|insert|home|end|pageup|pagedown|up|down|left|right|uparrow|downarrow|leftarrow|rightarrow|numpad_?(?:[0-9]|add|subtract|multiply|divide|decimal|separator)|pausebreak|pause|contextmenu|capslock|[^\\sa-z0-9])';
+	const keyPart = `(?:(?:(?:ctrl|control|alt|option|opt|shift|cmd|command|meta|win|windows|super)\\+)+${key}|(?:[\\u2303\\u2325\\u21e7\\u2318]\\s?)+${key}|F\\d{1,2}|[\\u21a9\\u23ce\\u232b\\u2326\\u21e5\\u238b])`;
+	const shortcut = `\\s+${keyPart}(?:\\s+(?:${keyPart}|${key}))*`;
 	const lib = {
 		css: ui.css,
 		names: ui.names,
@@ -88,7 +96,10 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 			if (!name) { return { loc: page.locator('body'), name: 'page' }; }
 			const key = name.toLowerCase();
 			if (special[key]) {
-				return (await special[key].count()) ? { loc: special[key], name: key } : { error: (key === 'editor' && await lib.editorAreaHidden()) || `no ${key} is open` };
+				if (await special[key].count()) { return { loc: special[key], name: key }; }
+				// ui.sh opens a menu itself, so name the call: without it agents right-clicked by hand.
+				const hint = key === 'menu' ? 'open a context menu with ui.sh click ROLE NAME --right (a menu button\'s with ui.sh click ROLE NAME), then read menu or click menuitem NAME --in menu; ui.sh choose ROLE NAME ITEM opens a menu and clicks the item in one call' : undefined;
+				return { error: (key === 'editor' && await lib.editorAreaHidden()) || `no ${key} is open`, ...(hint ? { hint } : {}) };
 			}
 			const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 			// Match the heading's text too: the Explorer's folder heading is labelled "Explorer Section: ws".
@@ -168,17 +179,18 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 		},
 		/**
 		 * Tries the exact name, then the name said more than once, then with a "(keys)"
-		 * suffix (a tab's may run on into its badges), then before a comma, then (partial) any name containing it. Icon glyphs
+		 * suffix (a tab's may run on into its badges), then (a menu item, or with inMenu a
+		 * button, as Positron's own menus draw them) with a bare shortcut ("Copy Path Ctrl+Alt+C"), then before a comma, then (partial) any name containing it. Icon glyphs
 		 * at either end are ignored. A name is said twice when the element's own
 		 * aria-label is empty and the name comes from children that each carry it
 		 * (an activity bar tab with a badge, selected or not, once VS Code's
 		 * CompositeBarActionViewItem.updateChecked has run).
 		 */
-		byRole: async (scope: ReturnType<typeof page.locator>, role: string, name: string, partial: boolean) => {
+		byRole: async (scope: ReturnType<typeof page.locator>, role: string, name: string, partial: boolean, inMenu = false) => {
 			const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 			const lead = '^[\\s\\uE000-\\uF8FF]*';
 			const tail = '[\\s\\uE000-\\uF8FF]*$';
-			const tries = [new RegExp(`${lead}${esc}${tail}`, 'i'), new RegExp(`${lead}${esc}(?:\\s+${esc})+${tail}`, 'i'), new RegExp(`${lead}${esc}${role === 'tab' ? keysAndBadges : '\\s*\\(.*\\)'}${tail}`, 'i'), new RegExp(`${lead}${esc}\\s*,`, 'i'), ...(partial ? [new RegExp(esc, 'i')] : [])];
+			const tries = [new RegExp(`${lead}${esc}${tail}`, 'i'), new RegExp(`${lead}${esc}(?:\\s+${esc})+${tail}`, 'i'), new RegExp(`${lead}${esc}${role === 'tab' ? keysAndBadges : '\\s*\\(.*\\)'}${tail}`, 'i'), ...(/^menuitem/.test(role) || (inMenu && role === 'button') ? [new RegExp(`${lead}${esc}${shortcut}${tail}`, 'i')] : []), new RegExp(`${lead}${esc}\\s*,`, 'i'), ...(partial ? [new RegExp(esc, 'i')] : [])];
 			for (const re of tries) {
 				const all = scope.getByRole(role as Parameters<typeof page.getByRole>[0], { name: re });
 				if (await all.count()) { return all; }
@@ -188,13 +200,61 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 
 		// ---- Quick input (Command Palette, Quick Open, pickers)
 		quickOpen: async () => (await widget.count()) > 0,
-		/** Escape only when one is open: in a running .qmd, Escape interrupts the kernel. */
-		closeQuickInput: async () => { if (await lib.quickOpen()) { await page.keyboard.press('Escape'); } },
-		openQuickInput: async (keys: string, text: string) => {
-			await page.keyboard.press(keys);
-			try { await widget.waitFor({ timeout: 3000 }); } catch { return false; }
-			await widget.locator(s.quickInput.filter).fill(text);
-			return true;
+		/**
+		 * Escape only when one is open and takes the key: in a running .qmd, Escape interrupts
+		 * the kernel. One left open with focus elsewhere is given focus first.
+		 */
+		closeQuickInput: async () => {
+			if (!await lib.quickOpen()) { return; }
+			if (!await lib.quickHasFocus()) { await widget.locator(s.quickInput.filter).focus({ timeout: 1000 }).catch(() => { }); }
+			if (await lib.quickHasFocus()) { await page.keyboard.press('Escape'); }
+		},
+		/** Whether a quick input is open with focus inside it; with text, one whose filter still reads text (not another that replaced it). */
+		quickHasFocus: (text?: string) => page.evaluate(({ q, text }) => [...document.querySelectorAll<HTMLElement>(q.widget)]
+			.some(w => w.offsetParent !== null && w.contains(document.activeElement) && (text === undefined || w.querySelector<HTMLInputElement>(q.filter)?.value === text)), { q: s.quickInput, text }),
+		/** The failure for a quick input that focus elsewhere closed: where focus is, by element and workbench part or view id. */
+		quickClosed: async (what: string) => {
+			const how = !await lib.quickOpen() ? 'closed' : await lib.quickHasFocus() ? 'gave way to another quick input' : 'lost focus';
+			const focus = await page.evaluate(() => {
+				const a = document.activeElement;
+				if (!a || a === document.body) { return 'no element'; }
+				const tag = a.tagName.toLowerCase();
+				const name = a.getAttribute('aria-label') || a.getAttribute('title') || '';
+				// A webview's iframe is laid over its view, outside the view's DOM.
+				const b = a.getBoundingClientRect();
+				const around: Element[] = tag === 'iframe' ? document.elementsFromPoint(b.x + b.width / 2, b.y + b.height / 2) : [];
+				for (let e: Element | null = a; e && tag !== 'iframe'; e = e.parentElement) { around.push(e); }
+				const id = around.find(e => e.id.startsWith('workbench.'))?.id;
+				return `${tag === 'iframe' ? 'a webview' : `<${tag}>`}${name ? ` "${name}"` : ''}${id ? ` in ${id}` : ''}`;
+			});
+			return { ok: false as const, error: `${what} ${how} right after it opened; focus is in ${focus}; nothing was run` };
+		},
+		/**
+		 * Opens the quick input and types text. Focus that lands elsewhere just after it opens
+		 * (the Assistant's input, after an error's Explain) closes it: it is opened once more,
+		 * and a second close is reported with where focus is. refocus puts focus where the
+		 * caller needs it before the second open, for a command that acts on the focused element.
+		 */
+		openQuickInput: async (keys: string, text: string, what = 'the quick input', refocus?: () => Promise<unknown>) => {
+			for (let tries = 0; tries < 2; tries++) {
+				if (tries) { await lib.closeQuickInput(); await (refocus ? refocus() : lib.blur()); }
+				await page.keyboard.press(keys);
+				try { await widget.waitFor({ timeout: 3000 }); } catch { return { ok: false as const, error: `${what} did not open` }; }
+				const unfilled: unknown = await widget.locator(s.quickInput.filter).fill(text, { timeout: 3000 }).then(() => null, e => e ?? 'failed');
+				// Not a focus loss: the quick input is there and focused, and would not take the text.
+				if (unfilled && await lib.quickHasFocus()) { throw unfilled; }
+				// Still open, focused and reading text through 200 ms: a queued focus has landed by then.
+				let held = !unfilled;
+				for (let i = 0; i < 3 && held; i++) {
+					if (i) { await lib.sleep(100); }
+					held = await lib.quickHasFocus(text);
+				}
+				if (held) { return { ok: true as const }; }
+			}
+			const failed = await lib.quickClosed(what);
+			// One that lost focus without closing would take the next keys.
+			await lib.closeQuickInput();
+			return failed;
 		},
 		/** The drawn rows, without group headings. */
 		rows: () => page.evaluate(({ q, label, list }) => {
@@ -267,6 +327,11 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 			}
 			return false;
 		},
+		/**
+		 * A path the workbench shows as ~/... (a folder under the home folder), written out in full.
+		 * The page cannot read the home folder: the helper passes it in. Without one, it is left as is.
+		 */
+		untildify: (path: string, home = '') => (home && path.startsWith('~/') ? home.replace(/\/$/, '') + path.slice(1) : path),
 		/** A row as errors show it ("shown"): its label, then its description in parentheses. */
 		shownAs: (r: { label: string; description: string }) => r.label + (r.description ? ' (' + r.description + ')' : ''),
 		/**
@@ -295,13 +360,16 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 		 * settle names the tie-breakers to try, in order, when several rows match and
 		 * no nth is given; the one that settled it is reported in settled.
 		 */
-		pick: async (m: { exact?: string; words?: string; folder?: string; nth?: number; walk?: boolean; settle?: ('root' | 'copies')[] }) => {
+		pick: async (m: { exact?: string; words?: string; folder?: string; nth?: number; walk?: boolean; settle?: ('root' | 'copies')[]; home?: string }) => {
 			const shownAs = lib.shownAs;
+			// Positron Web shows a file's folder as its full path (~/... under home), so the root's is the workspace's own.
+			const rootPath = m.settle?.includes('root') ? ((await lib.windowConfig())?.folder?.path ?? '').replace(/\/$/, '') : '';
 			// Each keeps the rows it prefers; it settles the match when one is left.
 			// Add a case here rather than an option beside them.
 			const tieBreakers: Record<'root' | 'copies', <R extends { label: string; description: string }>(rs: R[]) => R[]> = {
-				// A bare file name means the one at the workspace root, which has no folder beside it.
-				root: rs => rs.filter(r => !r.description),
+				// A bare file name means the one at the workspace root, which has no folder beside it
+				// (on the web, its folder is the workspace's path).
+				root: rs => rs.filter(r => !r.description || (!!rootPath && lib.untildify(r.description.replace(/\\/g, '/').replace(/\/$/, ''), m.home) === rootPath)),
 				// Rows that read the same are one command registered twice, its id beside each: either runs it.
 				copies: rs => rs.every(r => shownAs(r) === shownAs(rs[0])) ? rs.slice(0, 1) : rs,
 			};
@@ -394,6 +462,15 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 				buttons: [...x.querySelectorAll(d.buttons)].map(b => clean(b)).filter(Boolean),
 			}));
 		}, s.dialog),
+		/** Clicks button in the open modal dialog that has it; returns that dialog's message, or '' when none was clicked. */
+		answerDialog: async (button: string) => {
+			const d = (await lib.dialogs()).find(x => x.buttons.includes(button));
+			if (!d) { return ''; }
+			const box = page.locator(s.dialog.box).filter({ visible: true }).filter({ hasText: d.message });
+			// A dialog closing under the click reads as no answer; the caller reports the dialogs.
+			const clicked = await box.locator(s.dialog.anyButton).filter({ hasText: new RegExp('^\\s*' + button.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$') }).first().click({ timeout: 3000 }).then(() => true, () => false);
+			return clicked ? d.message : '';
+		},
 		/** Names an open modal dialog in a failure, since it swallows the keys and clicks that failed. */
 		explain: async (r: { ok: boolean; error?: unknown; dialogs?: unknown; [key: string]: unknown }) => {
 			if (!r || r.ok !== false || r.dialogs) { return r; }
@@ -412,6 +489,43 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 				await page.waitForTimeout(150);
 			}
 		},
+		// ---- The window's configuration
+		/**
+		 * What the window was opened on: its folder or .code-workspace file, the
+		 * user settings file and the profile folder, as URIs; null when the page
+		 * has no configuration. The desktop app's preload names them
+		 * (vscode.context). Positron Web names them in its configuration meta tag,
+		 * and the URL's ?folder=, ?workspace= or ?ew (empty window) wins over the
+		 * tag, as the web workbench reads them. Web's own files are on its server,
+		 * vscode-remote: URIs of the machine launch.sh --web runs the server on, so
+		 * they come back as file: URIs; `web` says which it was.
+		 */
+		windowConfig: () => page.evaluate(({ meta, attr }) => {
+			type Uri = { scheme?: string; authority?: string; path?: string };
+			type Desktop = { profiles?: { profile?: { settingsResource?: Uri } }; workspace?: { uri?: Uri; configPath?: Uri }; userDataDir?: string };
+			const parts = (u?: Uri | null) => u?.path ? { scheme: u.scheme, authority: u.authority, path: u.path } : null;
+			const c = (globalThis as unknown as { vscode?: { context?: { configuration?: () => Desktop } } }).vscode?.context?.configuration?.();
+			if (c) {
+				return { web: false, folder: parts(c.workspace?.uri), workspaceFile: parts(c.workspace?.configPath), userSettings: parts(c.profiles?.profile?.settingsResource), userDataDir: c.userDataDir ?? '' };
+			}
+			const tag = document.querySelector(meta)?.getAttribute(attr);
+			if (!tag) { return null; }
+			const w = JSON.parse(tag) as { folderUri?: Uri; workspaceUri?: Uri; userDataPath?: string };
+			let folder: Uri | null = w.folderUri ?? null, workspaceFile: Uri | null = w.workspaceUri ?? null;
+			const fromUrl = (v: string): Uri => {
+				if (v.startsWith('/')) { return { scheme: 'vscode-remote', path: v }; }
+				const u = new URL(v);
+				return { scheme: u.protocol.replace(/:$/, ''), authority: u.host, path: decodeURIComponent(u.pathname) };
+			};
+			const q = new URL(location.href).searchParams;
+			if (q.has('ew')) { folder = workspaceFile = null; }
+			if (q.get('folder')) { folder = fromUrl(q.get('folder')!); workspaceFile = null; }
+			if (q.get('workspace')) { workspaceFile = fromUrl(q.get('workspace')!); folder = null; }
+			const local = (u: Uri | null) => u?.path ? { scheme: u.scheme === 'vscode-remote' ? 'file' : u.scheme, authority: u.scheme === 'vscode-remote' ? '' : u.authority, path: u.path } : null;
+			const data = w.userDataPath ?? '';
+			return { web: true, folder: local(folder), workspaceFile: local(workspaceFile), userSettings: data ? { scheme: 'file', authority: '', path: `${data}/User/settings.json` } : null, userDataDir: data };
+		}, { meta: s.workbench.webConfiguration, attr: s.workbench.webConfigurationAttr }),
+
 		/**
 		 * Menu items, else buttons (Positron's context menus draw buttons). innerText keeps a
 		 * label and description apart ("uv Use uv", not "uvUse uv").
@@ -445,9 +559,11 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 			if (!m) { return { ok: false as const, error: 'no menu is open' }; }
 			const close = () => m.inline ? Promise.resolve(true) : lib.closeMenu(given ? m.box : undefined);
 			const want = item.toLowerCase();
+			const withShortcut = new RegExp(`^${item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${shortcut}\\s*$`, 'i');
 			const pick = [
 				m.names.findIndex(x => x.toLowerCase() === want),
 				m.names.findIndex(x => x.toLowerCase().replace(/\s*\(.*\)\s*$/, '') === want),
+				m.names.findIndex(x => withShortcut.test(x)),
 				m.names.findIndex(x => x.toLowerCase().startsWith(want) && !/[a-z]/.test(x.slice(want.length))),
 				// A select box option is named "value. description" ("afterDelay. An editor with ...").
 				m.names.findIndex(x => x.toLowerCase().startsWith(`${want}. `)),
@@ -531,7 +647,7 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 			const parts: Record<string, string> = { [s.editorGroup.active]: 'editor', [s.part.editor]: 'editor', [s.part.sidebar]: 'sidebar', [s.part.secondary]: 'secondary', [s.part.panel]: 'panel', [s.part.statusbar]: 'statusbar', [s.overlay.dialog]: 'dialog', [s.overlay.menu]: 'menu', [s.quickInput.widget]: 'quickpick' };
 			const role = waiting.match(/getByRole\('(\w+)'(?:, \{ name: \/(.*?)\/i? \})?/);
 			// Undo lib.byRole's regex to get the plain name back, dropping its repeated-name group.
-			const name = (role?.[2] ?? '').split(keysAndBadges).join('').replace(/\(\?:\\s\+.*\)\+(?=\[|\$)/, '').split('[\\s\\uE000-\\uF8FF]*').join('').split('\\s*').join('').replace(/^\^|\$$/g, '').replace(/(\\\(\.\*\\\)|,)$/, '').replace(/\\(.)/g, '$1');
+			const name = (role?.[2] ?? '').split(keysAndBadges).join('').split(shortcut).join('').replace(/\(\?:\\s\+.*\)\+(?=\[|\$)/, '').split('[\\s\\uE000-\\uF8FF]*').join('').split('\\s*').join('').replace(/^\^|\$$/g, '').replace(/(\\\(\.\*\\\)|,)$/, '').replace(/\\(.)/g, '$1');
 			const target = role ? `${role[1]}${name ? ` "${name}"` : ''}` : 'the element';
 			const where = parts[css] ? ` in ${parts[css]}` : css && !/^(body|html)$/.test(css) ? ` in ${css.length > 60 ? 'its view' : css}` : '';
 			const why = /intercepts pointer events/.test(msg) ? 'something drawn on top of it took the click'

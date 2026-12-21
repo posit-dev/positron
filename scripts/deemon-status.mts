@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 import { spawn } from 'node:child_process';
+import * as path from 'node:path';
 
 interface Options {
 	name: string;
@@ -16,6 +17,10 @@ type State = 'unknown' | 'compiling' | 'idle';
 const DEEMON_READY = /\[deemon\] (Spawned|Attached to running) build daemon/;
 const DEEMON_MISSING = /\[deemon\] No daemon running/;
 const ANSI_ESCAPE = /\x1b\[[0-9;]*m/g;
+
+// Spawn the deemon shim directly rather than through `pnpm exec`: pnpm runs deemon as a separate
+// child, so killing the spawned process would leave deemon attached and holding the output pipe open.
+const DEEMON = `"${path.join(import.meta.dirname, '..', 'node_modules', '.bin', 'deemon')}"`;
 
 function parseArgs(args: string[]): Options {
 	let name = '';
@@ -42,14 +47,14 @@ Options:
 	--name     Display name for log output (optional, e.g., "client", "extensions")
 	--begins   Regex pattern that matches the start of a compilation cycle
 	--ends     Regex pattern that matches the end of a compilation cycle
-	--command  The build command to run via deemon (e.g., "npm run watch-client")
+	--command  The build command to run via deemon (e.g., "pnpm run watch-client")
 
 Example:
 	./scripts/deemon-status.mts \\
 		--name client \\
 		--begins "Starting compilation" \\
 		--ends "Finished compilation" \\
-		--command "npm run watch-client"
+		--command "pnpm run watch-client"
 `);
 		process.exit(1);
 	}
@@ -72,7 +77,7 @@ function stripAnsi(str: string): string {
 
 const opts = parseArgs(process.argv.slice(2));
 
-const child = spawn('npx', ['deemon', '--attach', '--', ...opts.command], {
+const child = spawn(DEEMON, ['--attach', '--', ...opts.command], {
 	stdio: ['ignore', 'pipe', 'pipe'],
 	shell: true,
 });

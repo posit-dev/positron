@@ -11,7 +11,7 @@ import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.j
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { RuntimeState } from '../../../services/languageRuntime/common/languageRuntimeService.js';
 import { localize } from '../../../../nls.js';
-import { ILanguageRuntimePackage, ILanguageRuntimeSession, IPackageRepositoryRequest, IPackageRepositoryResponse, IPackageSpec, isBundledOnly } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { ILanguageRuntimePackage, ILanguageRuntimeSession, IPackageMetadataOptions, IPackageRepositoryRequest, IPackageRepositoryResponse, IPackageSpec, isBundledOnly } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { ICachedPackageMetadata, isCachedMetadataFor, PackageMetadataAnchor, PackageMetadataCache } from './packageMetadataCache.js';
 import { getUpdatablePackages } from './packageSelection.js';
 import { IPackageRepositoryAccess, IPackageVulnerabilityResult, IPackageVulnerabilitySource, PackageVulnerabilityLookup, TOTAL_BUDGET_MS } from './packageVulnerabilityLookup.js';
@@ -531,7 +531,7 @@ export class PositronPackagesInstance extends Disposable implements IPositronPac
 		// that reports no outdated state still gets advisories.
 		if (this._packages.length > 0) {
 			const fetchAll = forceMetadata || !this._cache.isFresh(this._runtimeId);
-			this._fetchAndMergeMetadata(packageManager, CancellationToken.None, fetchAll);
+			this._fetchAndMergeMetadata(packageManager, CancellationToken.None, fetchAll, forceMetadata);
 		}
 	}
 
@@ -563,16 +563,18 @@ export class PositronPackagesInstance extends Disposable implements IPositronPac
 	 * advisories from Positron's own lookup -- and store it in the cache,
 	 * persisting the result to disk on success. When `fetchAll` is false, only
 	 * packages lacking a fresh (version-matching) cache hit are fetched.
+	 * `forceRefresh` also tells the runtime not to answer from its own cache.
 	 * This runs asynchronously after the initial package list is returned.
 	 */
 	private async _fetchAndMergeMetadata(
 		packageManager: {
-			getPackageMetadata?: (packageNames: string[], token?: CancellationToken) => Promise<Map<string, Partial<ILanguageRuntimePackage>> | undefined>;
+			getPackageMetadata?: (packageNames: string[], token?: CancellationToken, options?: IPackageMetadataOptions) => Promise<Map<string, Partial<ILanguageRuntimePackage>> | undefined>;
 			packageRepositoryUrl?: (token?: CancellationToken) => Promise<string | undefined>;
 			repositoryRequest?: (request: IPackageRepositoryRequest, token?: CancellationToken) => Promise<IPackageRepositoryResponse>;
 		},
 		externalToken: CancellationToken,
 		fetchAll: boolean,
+		forceRefresh: boolean = false,
 	): Promise<void> {
 		// Cancel any prior in-flight fetch so re-entrance supersedes rather than no-ops
 		this._metadataFetch?.cancel();
@@ -625,7 +627,7 @@ export class PositronPackagesInstance extends Disposable implements IPositronPac
 			// state, which is what the pane mostly renders.
 			const [metadataResult, vulnerabilityResult] = await Promise.allSettled([
 				packageManager.getPackageMetadata && outdatedToFetch.length > 0
-					? packageManager.getPackageMetadata(outdatedToFetch.map((pkg) => pkg.name), token)
+					? packageManager.getPackageMetadata(outdatedToFetch.map((pkg) => pkg.name), token, { forceRefresh })
 					: Promise.resolve(undefined),
 				access && advisoriesToFetch.length > 0
 					? this._vulnerabilityLookup.getVulnerabilities(
@@ -1041,7 +1043,7 @@ export class PositronPackagesInstance extends Disposable implements IPositronPac
 		// version" has to be answered against the repositories as they are now,
 		// not as they were when the cache was last written. Awaited, unlike the
 		// background fetch a refresh kicks off, because the answer is the point.
-		await this._fetchAndMergeMetadata(packageManager, effectiveToken, true);
+		await this._fetchAndMergeMetadata(packageManager, effectiveToken, true, true);
 		if (effectiveToken.isCancellationRequested) {
 			return undefined;
 		}
@@ -1215,7 +1217,7 @@ export class PositronPackagesInstance extends Disposable implements IPositronPac
 	 */
 	private async _snapshotOutdatedStage(
 		packageManager: {
-			getPackageMetadata?: (packageNames: string[], token?: CancellationToken) => Promise<Map<string, Partial<ILanguageRuntimePackage>> | undefined>;
+			getPackageMetadata?: (packageNames: string[], token?: CancellationToken, options?: IPackageMetadataOptions) => Promise<Map<string, Partial<ILanguageRuntimePackage>> | undefined>;
 		},
 		visiblePackages: readonly ILanguageRuntimePackage[],
 		anchorByName: Map<string, PackageMetadataAnchor>,
@@ -1242,7 +1244,8 @@ export class PositronPackagesInstance extends Disposable implements IPositronPac
 			let outcome: { map: Map<string, Partial<ILanguageRuntimePackage>> | undefined } | undefined;
 			try {
 				outcome = await raceTimeout(
-					packageManager.getPackageMetadata!(packagesToFetch.map((pkg) => pkg.name), cts.token)
+					// 'fresh' promises a repository query, so the runtime must not answer from its own cache.
+					packageManager.getPackageMetadata!(packagesToFetch.map((pkg) => pkg.name), cts.token, { forceRefresh: fetchAll })
 						.then((map) => ({ map })),
 					deadline - Date.now(),
 					() => cts.cancel(),

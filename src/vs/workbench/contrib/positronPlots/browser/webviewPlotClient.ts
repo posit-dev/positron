@@ -175,6 +175,9 @@ export abstract class WebviewPlotClient extends Disposable implements IPositronP
 				this._thumbnail = data;
 				this._onDidRenderThumbnail.fire(this.asDataUri(data));
 			}
+		}).catch(() => {
+			// The window holding the webview (e.g. the Plots Gallery) closed
+			// before the capture; keep the previous thumbnail.
 		});
 	}
 

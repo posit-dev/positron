@@ -3,7 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { act, screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { URI } from '../../../../../base/common/uri.js';
 import { Event } from '../../../../../base/common/event.js';
@@ -73,6 +73,14 @@ describe('NewFolderFromGitModalDialog', () => {
 
 	const repoUrl = () => screen.getByLabelText('Git repository URL');
 	const folderName = () => screen.getByLabelText('Folder name');
+
+	it('keeps OK and Cancel inside a short window, such as at high zoom (#15483)', () => {
+		renderDialog();
+
+		// The dynamic dialog caps its height to the window and scrolls its content; a fixed-height
+		// dialog would push the footer below the window's bottom edge.
+		expect(screen.getByRole('dialog')).toHaveStyle({ maxHeight: 'calc(100% - 80px)' });
+	});
 
 	it('fills the folder name in from the repository URL', async () => {
 		const user = userEvent.setup();
@@ -181,6 +189,35 @@ describe('NewFolderFromGitModalDialog', () => {
 			repo: 'https://github.com/posit-dev/positron.git',
 			folderName: 'positron-fork',
 		}));
+	});
+
+	it('brings the error into view and announces it each time OK fails, since the form can scroll in a short window', async () => {
+		const user = userEvent.setup();
+		const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => { });
+		renderDialog();
+
+		await user.click(screen.getByRole('button', { name: 'OK' }));
+		const error = await screen.findByRole('alert');
+		expect(error).toHaveTextContent('A git repository URL was not provided.');
+		expect(scrollIntoView.mock.contexts).toEqual([error]);
+
+		// The user scrolls back up and presses OK again. The same error has to come back into view,
+		// and in a new alert element: a screen reader does not announce again an alert whose text
+		// did not change.
+		await user.click(screen.getByRole('button', { name: 'OK' }));
+		await waitFor(() => expect(screen.getByRole('alert')).not.toBe(error));
+		const secondError = screen.getByRole('alert');
+		expect(secondError).toHaveTextContent('A git repository URL was not provided.');
+		expect(scrollIntoView.mock.contexts).toEqual([error, secondError]);
+	});
+
+	it('creates the folder when the user presses Enter in a field', async () => {
+		const user = userEvent.setup();
+		const { createFolder } = renderDialog();
+
+		await user.type(repoUrl(), 'https://github.com/posit-dev/positron.git{Enter}');
+
+		expect(createFolder).toHaveBeenCalledWith(expect.objectContaining({ folderName: 'positron' }));
 	});
 
 	it('shows a required-field error for an empty name instead of falling back to the one the URL implies', async () => {

@@ -3,14 +3,33 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { test, tags } from '../_test.setup';
+import { test, expect, tags } from '../_test.setup';
 
 test.use({
 	suiteId: __filename
 });
 
-test.afterEach(async function ({ hotKeys }) {
+test.afterEach(async function ({ app, hotKeys, sessions }) {
+	const { editors } = app.workbench;
+
+	// Close a Data Explorer tab before its notebook: closing both at once can stop the kernel from exiting.
+	const dataExplorerTab = editors.editorTab(/Data: /);
+	if (await dataExplorerTab.count() > 0) {
+		await editors.clickTab(/Data: /);
+		await hotKeys.closeTab();
+		await expect(dataExplorerTab).toHaveCount(0);
+	}
+
+	// A focused notebook makes its kernel session the foreground session; read it before closing.
+	const foregroundSessionId = await sessions.getForegroundSessionId();
+
 	await hotKeys.closeAllEditors();
+
+	// The closed notebook's session shuts down asynchronously. Until it is gone, the next
+	// untitled notebook reuses its URI and binds to the exiting session (#16129).
+	if (foregroundSessionId?.includes('-notebook-')) {
+		await sessions.expectSessionToBeGone(foregroundSessionId);
+	}
 });
 
 test.describe('Variables Pane - Notebook', {

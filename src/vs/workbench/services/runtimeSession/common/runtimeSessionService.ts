@@ -118,6 +118,13 @@ export enum SessionStartReasonId {
 	/** At startup, the default interpreter set in the language's settings was started. */
 	PinnedRuntime = 'pinnedRuntime',
 
+	/**
+	 * At startup, the interpreter the workspace's project needs, such as the R
+	 * a rig project names, was started in place of the last one used. The
+	 * extension says so with the runtime's `picker.recommendationReason`.
+	 */
+	ProjectPinnedRuntime = 'projectPinnedRuntime',
+
 	/** When discovery finished with no saved runtime and no console, a runtime marked to start immediately was started. */
 	ExtensionRequestedImmediateStart = 'extensionRequestedImmediateStart',
 
@@ -816,6 +823,17 @@ export interface IPackageVulnerability {
 }
 
 /**
+ * Options for ILanguageRuntimePackageManager.getPackageMetadata().
+ */
+export interface IPackageMetadataOptions {
+	/**
+	 * The caller needs the external sources as they are now: query them
+	 * again instead of answering from a cache the package manager keeps.
+	 */
+	forceRefresh?: boolean;
+}
+
+/**
  * Represents a package to install or update, with an optional version.
  */
 export interface IPackageSpec {
@@ -929,11 +947,13 @@ export interface ILanguageRuntimePackageManager {
 	 * the basic package list quickly while metadata loads in the background.
 	 * @param packageNames Array of package names to fetch metadata for
 	 * @param token Optional cancellation token
+	 * @param options Optional settings for this fetch
 	 * @returns Map of package name (lowercase) to partial package metadata, or undefined if not supported
 	 */
 	getPackageMetadata?(
 		packageNames: string[],
 		token?: CancellationToken,
+		options?: IPackageMetadataOptions,
 	): Promise<Map<string, Partial<ILanguageRuntimePackage>> | undefined>;
 
 	/**
@@ -1021,13 +1041,17 @@ export interface ILanguageRuntimeSessionManager {
 	 *  	to be restored (reconnected).
 	 * @param sessionMetadata The metadata of the session to be restored.
 	 * @param sessionName A human-readable (displayed) name for the session.
+	 * @param existingSession The session's object, if it already has one
+	 *  	(e.g. it lost its extension host). The manager should reconnect and
+	 *  	return this object, so that everything holding it keeps working.
 	 *
 	 * @returns A promise that resolves to the reconnected session.
 	 */
 	restoreSession(
 		runtimeMetadata: ILanguageRuntimeMetadata,
 		sessionMetadata: IRuntimeSessionMetadata,
-		sessionName: string):
+		sessionName: string,
+		existingSession?: ILanguageRuntimeSession):
 		Promise<ILanguageRuntimeSession>;
 
 	/**

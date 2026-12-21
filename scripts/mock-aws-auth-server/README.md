@@ -60,7 +60,7 @@ that expires while the server runs only needs another `aws sso login`, not a
 restart.
 
 ```bash
-npm run mock-aws-auth-server -- --profile <profile>
+pnpm run mock-aws-auth-server --profile <profile>
 ```
 
 **From env vars (`MOCK_AWS_*`).** Use this for credentials that do not live in
@@ -78,7 +78,7 @@ variables don't stay in your shell:
 	MOCK_AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY \
 	MOCK_AWS_SESSION_TOKEN=$AWS_SESSION_TOKEN \
 	MOCK_AWS_CREDENTIAL_EXPIRATION=$AWS_CREDENTIAL_EXPIRATION \
-	npm run mock-aws-auth-server
+	pnpm run mock-aws-auth-server
 )
 ```
 
@@ -93,12 +93,12 @@ e.g. `credentials from AWS profile <profile>, with their real expiration`. Pass
 ## Running it
 
 ```bash
-npm run mock-aws-auth-server                          # port 4599, fake credentials lasting an hour
-npm run mock-aws-auth-server -- --profile <profile>   # real credentials, so Bedrock calls succeed (see above)
-npm run mock-aws-auth-server -- --port 9000
-npm run mock-aws-auth-server -- --duration 120        # credentials that expire after 2 minutes, to exercise expiry refresh
-npm run mock-aws-auth-server -- --fail                # start out rejecting tokens
-npm run mock-aws-auth-server -- --token-file <path>   # a different token file location
+pnpm run mock-aws-auth-server                       # port 4599, fake credentials lasting an hour
+pnpm run mock-aws-auth-server --profile <profile>   # real credentials, so Bedrock calls succeed (see above)
+pnpm run mock-aws-auth-server --port 9000
+pnpm run mock-aws-auth-server --duration 120        # credentials that expire after 2 minutes, to exercise expiry refresh
+pnpm run mock-aws-auth-server --fail                # start out rejecting tokens
+pnpm run mock-aws-auth-server --token-file <path>   # a different token file location
 ```
 
 From VS Code, run the **Mock AWS Auth Server** task (Tasks: Run Task) instead.
@@ -173,7 +173,7 @@ reads whatever token is in the file then. Each exchange line in the server log
 shows the token it was given, so you can see the rotated one being used.
 
 1. Start the server with short-lived credentials:
-   `npm run mock-aws-auth-server -- --duration 120`. `--duration` works with
+   `pnpm run mock-aws-auth-server --duration 120`. `--duration` works with
    real credentials too (`--profile <profile> --duration 120`). The server
    reports the shorter expiration to Positron, so you don't have to wait for
    the real one, which can be hours away. Without `--duration`, real

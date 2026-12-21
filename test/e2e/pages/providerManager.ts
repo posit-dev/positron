@@ -20,6 +20,8 @@ import {
 	completeOAuthDeviceCodeLoginWithCode,
 } from './modelProviderShared.js';
 import { fillSecretValue } from '../utils/secretInput.js';
+import { CoreProviderModal } from './coreProviderModal.js';
+import { driverCanExecuteCommands } from '../utils/driverCommand.js';
 
 const CONFIGURE_PROVIDERS_COMMAND = 'posit-assistant.configureProviders';
 
@@ -29,7 +31,9 @@ const MODAL_CLOSE_BUTTON = `${MODAL_EDITOR} .modal-editor-action-container .codi
 const PROVIDER_LIST = '[data-testid="provider-list"]';
 // The list holds only providers that are set up, being checked, or need attention; the rest are items in the Add menu.
 const PROVIDER_ROW = (provider: ModelProvider) => `[data-testid="provider-list-connected"] [data-testid="provider-card-${provider}"]`;
-// A row carries no state attribute; a row that needs attention is told apart only by its tint.
+// Posit Assistant states for a row whose credential works: `connected` for a key, `signed-in` for OAuth.
+const CONNECTED_ROW_STATE = '[data-row-state="connected"], [data-row-state="signed-in"]';
+// An Assistant build without `data-row-state` shows a row that needs attention only by its tint.
 const ATTENTION_ROW = '.bg-error, .bg-warning';
 const CHECKING_TEXT = 'Checking';
 const CONNECT_ROW_ACTION = '[data-row-action="connect"], [data-row-action="sign-in"]';
@@ -50,34 +54,81 @@ const SNOWFLAKE_MANUAL_TOGGLE = 'Enter a Bearer token manually instead';
 // The disconnect confirmation replaces the provider list; its buttons are Cancel then the confirm action.
 const CONFIRM_VIEW = 'div.space-y-4:has(> div > h2)';
 
+/** What Assistant's configure providers command opened: its own panel's frame, or Positron's own modal. */
+type ProviderSurface = FrameLocator | 'coreModal';
+
 /**
  * Page object for Posit Assistant's "AI Providers" panel, a webview the extension opens in a modal editor.
  * Keeps the `loginModelProvider` / `logoutModelProvider` signatures of the old core provider modal.
+ *
+ * Signing in and out also work against Positron 2026.09 and 2026.10, where Positron still owns sign-in and
+ * the same command opens Positron's own modal. Which one is driven follows what opens, as Assistant decides
+ * it, not the Positron version.
  */
 export class ProviderManager {
-	constructor(private code: Code, private toasts: Toasts, private quickaccess: QuickAccess) { }
+	private coreModal: CoreProviderModal;
+
+	constructor(private code: Code, private toasts: Toasts, private quickaccess: QuickAccess) {
+		this.coreModal = new CoreProviderModal(code, toasts);
+	}
 
 	/**
 	 * Opens the panel and returns its frame. Editor webviews are overlays that sit outside the editor DOM,
 	 * so the panel can't be told apart from the chat sidebar by position; find the one holding the provider list.
 	 */
 	async open(timeout = 45000): Promise<FrameLocator> {
+		const surface = await this.openSurface(timeout);
+		if (surface === 'coreModal') {
+			await this.coreModal.close();
+			throw new Error('This Positron configures providers in its own modal, which has no Posit Assistant provider manager panel');
+		}
+		return surface;
+	}
+
+	/** Runs the configure providers command and returns whichever provider screen it opened. */
+	private async openSurface(timeout = 45000): Promise<ProviderSurface> {
 		// The palette hides the command until Assistant sees AI turn on, so retry until it's registered and shown.
-		let frame: FrameLocator | undefined;
+		let surface: ProviderSurface | undefined;
+		// The command is not awaited to its end: it can stay pending for as long as Positron's own modal
+		// is open. It is also never started again while a run is still going. A second palette run would
+		// type into the first one's quick input, and a second run on a Positron that is still setting up
+		// its providers opens a second copy of its modal.
+		let running: Promise<void> | undefined;
 		await expect(async () => {
-			await this.runConfigureProvidersCommand();
-			frame = await this.frame(10000);
+			if (!running) {
+				const run = this.runConfigureProvidersCommand();
+				const settled = () => {
+					if (running === run) {
+						running = undefined;
+					}
+				};
+				run.then(settled, settled);
+				running = run;
+			}
+			surface = await Promise.race([
+				this.surface(10000),
+				// A run that fails (the command isn't registered yet) ends the attempt; one that finishes leaves it to the wait.
+				running.then(() => new Promise<never>(() => { })),
+			]);
 		}).toPass({ timeout });
-		return frame!;
+		return surface!;
+	}
+
+	private async surface(timeout: number): Promise<ProviderSurface> {
+		let found: ProviderSurface | undefined;
+		await expect.poll(async () => {
+			found = await this.findFrame() ?? (await this.coreModal.isOpen() ? 'coreModal' : undefined);
+			return found !== undefined;
+		}, { message: 'No provider screen opened', timeout }).toBe(true);
+		return found!;
 	}
 
 	/**
-	 * Runs the configure providers command by id when the test driver is there, and through the
-	 * command palette otherwise: Workbench builds don't include the driver (`window.driver`).
+	 * Runs the configure providers command by id when the test driver can do that, and through the
+	 * command palette otherwise.
 	 */
 	private async runConfigureProvidersCommand(): Promise<void> {
-		const hasDriver = await this.code.driver.currentPage.evaluate(() => Reflect.has(window, 'driver'));
-		if (hasDriver) {
+		if (await driverCanExecuteCommands(this.code.driver.currentPage)) {
 			await this.code.driver.executeCommand(CONFIGURE_PROVIDERS_COMMAND);
 		} else {
 			await this.quickaccess.runCommand(CONFIGURE_PROVIDERS_COMMAND);
@@ -85,21 +136,25 @@ export class ProviderManager {
 	}
 
 	async frame(timeout = 15000): Promise<FrameLocator> {
-		const page = this.code.driver.currentPage;
-		const webviews = page.locator('iframe.webview');
 		let found: FrameLocator | undefined;
 		await expect.poll(async () => {
-			const count = await webviews.count();
-			for (let i = 0; i < count; i++) {
-				const candidate = webviews.nth(i).contentFrame().locator('#active-frame').contentFrame();
-				if (await candidate.locator(PROVIDER_LIST).count() > 0) {
-					found = candidate;
-					return true;
-				}
-			}
-			return false;
+			found = await this.findFrame();
+			return found !== undefined;
 		}, { message: 'Provider manager webview did not load', timeout }).toBe(true);
 		return found!;
+	}
+
+	/** The panel's frame if it is loaded now. */
+	private async findFrame(): Promise<FrameLocator | undefined> {
+		const webviews = this.code.driver.currentPage.locator('iframe.webview');
+		const count = await webviews.count();
+		for (let i = 0; i < count; i++) {
+			const candidate = webviews.nth(i).contentFrame().locator('#active-frame').contentFrame();
+			if (await candidate.locator(PROVIDER_LIST).count() > 0) {
+				return candidate;
+			}
+		}
+		return undefined;
 	}
 
 	async loginModelProvider(provider: ModelProvider, options: LoginModelProviderOptions = {}) {
@@ -110,7 +165,11 @@ export class ProviderManager {
 		test.skip(missing.length > 0, `${provider} sign-in needs ${missing.join(' and ')} in the environment`);
 
 		await test.step(`Connect to ${provider} in the provider manager`, async () => {
-			const frame = await this.open();
+			const frame = await this.openSurface();
+			if (frame === 'coreModal') {
+				await this.coreModal.login(provider, options);
+				return;
+			}
 			try {
 				if (await this.isConnected(frame, provider, timeout)) {
 					return;
@@ -189,7 +248,11 @@ export class ProviderManager {
 		const { timeout = 15000 } = options;
 
 		await test.step(`Disconnect ${provider} in the provider manager`, async () => {
-			const frame = await this.open();
+			const frame = await this.openSurface();
+			if (frame === 'coreModal') {
+				await this.coreModal.logout(provider, options);
+				return;
+			}
 			try {
 				await this.waitForStatus(frame, provider, timeout);
 
@@ -320,9 +383,12 @@ export class ProviderManager {
 
 	/** The provider's row while it is connected: in the list, checked, healthy, and with no Connect left to do. */
 	private connectedRow(frame: FrameLocator, provider: ModelProvider): Locator {
-		return frame.locator(`${PROVIDER_ROW(provider)}:not(${ATTENTION_ROW})`)
+		const row = PROVIDER_ROW(provider);
+		// The Assistant release pinned in product.json can be older than the attribute; remove this once it has it.
+		const withoutState = frame.locator(`${row}:not([data-row-state]):not(${ATTENTION_ROW})`)
 			.filter({ hasNotText: CHECKING_TEXT })
 			.filter({ hasNot: frame.locator(CONNECT_ROW_ACTION) });
+		return frame.locator(`${row}:is(${CONNECTED_ROW_STATE})`).or(withoutState);
 	}
 
 	/** Fails with `message` unless the provider's row shows as connected within `timeout`. */

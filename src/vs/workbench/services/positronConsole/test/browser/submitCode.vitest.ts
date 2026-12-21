@@ -412,6 +412,61 @@ describe('PositronConsoleInstance.enqueueCode (statement range provenance)', () 
 	});
 });
 
+describe('PositronConsoleInstance.enqueueCode (execution ID)', () => {
+	const disposables = new DisposableStore();
+
+	afterEach(() => {
+		disposables.clear();
+	});
+
+	const threeStatements: IInputBoundary[] = [0, 1, 2].map(i => ({ range: { start: i, end: i + 1 }, kind: 'complete' }));
+
+	function executions(instance: PositronConsoleInstance) {
+		const executed: { id: string; code: string }[] = [];
+		disposables.add(instance.onDidExecuteCode(e => executed.push({ id: e.executionId, code: e.code })));
+		return executed;
+	}
+
+	it.each([
+		['one statement', 'shiny::runApp("app")', threeStatements.slice(0, 1)],
+		['multi-statement code', 'setwd("app")\nshiny::devmode()\nshiny::runApp("app")', threeStatements],
+	])('runs %s as one execution with the execution ID that the caller gives', async (_name, code, boundaries) => {
+		const { instance, languageFeaturesService } = createInstance(disposables);
+		registerBoundaryProvider(disposables, languageFeaturesService, boundaries);
+		const executed = executions(instance);
+
+		await instance.enqueueCode(code, { source: CodeAttributionSource.Extension },
+			false, RuntimeCodeExecutionMode.Interactive, undefined, 'exec-1');
+
+		expect(executed).toEqual([{ id: 'exec-1', code }]);
+	});
+
+	it('runs multi-statement code statement by statement when the caller gives no execution ID', async () => {
+		const { instance, languageFeaturesService } = createInstance(disposables);
+		registerBoundaryProvider(disposables, languageFeaturesService, threeStatements);
+		const executed = executions(instance);
+
+		await instance.enqueueCode('x <- 1\ny <- 2\nz <- 3', { source: CodeAttributionSource.Extension },
+			false, RuntimeCodeExecutionMode.Interactive);
+
+		expect(executed.map(e => e.code)).toEqual(['x <- 1']);
+	});
+
+	it('leaves incomplete code with an execution ID for the user to finish', async () => {
+		const { instance, languageFeaturesService } = createInstance(disposables);
+		registerBoundaryProvider(disposables, languageFeaturesService, [
+			{ range: { start: 0, end: 1 }, kind: 'complete' },
+			{ range: { start: 1, end: 2 }, kind: 'incomplete' },
+		]);
+		const executed = executions(instance);
+
+		await instance.enqueueCode('x <- 1\n2 +', { source: CodeAttributionSource.Extension },
+			false, RuntimeCodeExecutionMode.Interactive, undefined, 'exec-1');
+
+		expect(executed).toEqual([]);
+	});
+});
+
 describe('PositronConsoleInstance.enqueueCode (preserveActiveTab)', () => {
 	const disposables = new DisposableStore();
 
@@ -419,31 +474,17 @@ describe('PositronConsoleInstance.enqueueCode (preserveActiveTab)', () => {
 		disposables.clear();
 	});
 
-	it.each([2, 101])('preserves the active tab for all %s statements the code is split into', async statementCount => {
-		const { instance, languageFeaturesService, session } = createInstance(disposables);
-		registerBoundaryProvider(disposables, languageFeaturesService, Array.from({ length: statementCount }, (_, i) => ({
-			range: { start: i, end: i + 1 }, kind: 'complete',
-		})));
+	it('preserves the active tab for multi-statement code, which runs as one execution', async () => {
+		const { instance, languageFeaturesService } = createInstance(disposables);
+		registerBoundaryProvider(disposables, languageFeaturesService, [0, 1].map(i => ({ range: { start: i, end: i + 1 }, kind: 'complete' })));
 
-		const executionIds: string[] = [];
-		const preserved: boolean[] = [];
-		disposables.add(instance.onDidExecuteCode(e => {
-			executionIds.push(e.executionId);
-			preserved.push(instance.shouldPreserveActiveTab(e.executionId));
-		}));
+		const preserved: Record<string, boolean> = {};
+		disposables.add(instance.onDidExecuteCode(e => preserved[e.executionId] = instance.shouldPreserveActiveTab(e.executionId)));
 
-		await instance.enqueueCode(Array.from({ length: statementCount }, (_, i) => `x <- ${i}`).join('\n'), { source: CodeAttributionSource.Extension },
+		await instance.enqueueCode('x <- 0\nx <- 1', { source: CodeAttributionSource.Extension },
 			false, RuntimeCodeExecutionMode.Interactive, undefined, 'exec-1', undefined, true);
-		expect(instance.shouldPreserveActiveTab('exec-1')).toBe(true);
-		for (let i = 1; i < statementCount; i++) {
-			session.receiveStateMessage({ parent_id: executionIds[i - 1], state: RuntimeOnlineState.Idle });
-			session.setRuntimeState(RuntimeState.Busy);
-			session.setRuntimeState(RuntimeState.Idle);
-			await waitFor(() => executionIds.length === i + 1);
-		}
 
-		expect(executionIds[0]).toBe('exec-1');
-		expect(preserved).toEqual(Array(statementCount).fill(true));
+		expect(preserved).toEqual({ 'exec-1': true });
 	});
 
 	it('retains running and queued policies when more than 100 requests are pending', async () => {

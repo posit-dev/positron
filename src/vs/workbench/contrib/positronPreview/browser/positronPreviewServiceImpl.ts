@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as DOM from '../../../../base/browser/dom.js';
-import { Disposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { IPositronPreviewService, PreviewOpenTarget } from './positronPreview.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
@@ -25,6 +25,7 @@ import { ShowHtmlFileDestination, ShowHtmlFileEvent, ShowUrlEvent, UiFrontendEve
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { isLocalhost } from '../../positronHelp/browser/utils.js';
+import { isAllInterfaces } from '../../../../platform/tunnel/common/tunnel.js';
 import { IShowHtmlUriEvent } from '../../../services/languageRuntime/common/languageRuntimeUiClient.js';
 import { PreviewOverlayWebview } from './previewOverlayWebview.js';
 import { PreviewHtml } from './previewHtml.js';
@@ -36,6 +37,7 @@ import { Schemas } from '../../../../base/common/network.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
 
 /** The key used to store the Viewer's default "Open in..." target. */
 const DefaultOpenTargetStorageKey = 'positronPreview.defaultOpenTarget';
@@ -68,6 +70,9 @@ export class PositronPreviewService extends Disposable implements IPositronPrevi
 	private readonly _activeListeners = this._register(new MutableDisposable<DisposableStore>());
 
 	private readonly _active = this._register(new MutableDisposable<PreviewWebview>());
+
+	/** The output listeners of each attached session, keyed by session ID. */
+	private readonly _sessionListeners = this._register(new DisposableMap<string, DisposableStore>());
 
 	private _history: IHistoryEntry[] = [];
 
@@ -102,6 +107,7 @@ export class PositronPreviewService extends Disposable implements IPositronPrevi
 		@IConfigurationService protected readonly _configurationService: IConfigurationService,
 		@IStorageService private readonly _storageService: IStorageService,
 		@IInstantiationService protected readonly _instantiationService: IInstantiationService,
+		@IWorkbenchEnvironmentService private readonly _environmentService: IWorkbenchEnvironmentService,
 	) {
 		super();
 		this._register(this._onDidCreatePreviewWebviewEmitter);
@@ -113,6 +119,9 @@ export class PositronPreviewService extends Disposable implements IPositronPrevi
 		});
 		this._register(this._runtimeSessionService.onWillStartSession(e => {
 			this.attachRuntime(e.session);
+		}));
+		this._register(this._runtimeSessionService.onDidDeleteRuntimeSession(sessionId => {
+			this._sessionListeners.deleteAndDispose(sessionId);
 		}));
 		this._register(this._runtimeSessionService.onDidReceiveRuntimeEvent(e => {
 			if (e.event.name === UiFrontendEvent.ShowUrl ||
@@ -550,16 +559,20 @@ export class PositronPreviewService extends Disposable implements IPositronPrevi
 			// Don't attach notebook sessions; they display previews inline.
 			return;
 		}
+		// The session is attached on every start, restart, and reconnect;
+		// replace the listeners of the previous attach.
+		const listeners = new DisposableStore();
+		this._sessionListeners.set(session.sessionId, listeners);
 		const handleDidReceiveRuntimeMessageOutput = async (e: ILanguageRuntimeMessageOutput) => {
 			if (e.kind === RuntimeOutputKind.ViewerWidget) {
 				const previewId = this.previewWebviewId(session, e);
 				await this.handleRuntimeOutputMessage(previewId, e, session);
 			}
 		};
-		this._register(session.onDidReceiveRuntimeMessageOutput(handleDidReceiveRuntimeMessageOutput));
-		this._register(session.onDidReceiveRuntimeMessageResult(handleDidReceiveRuntimeMessageOutput));
+		listeners.add(session.onDidReceiveRuntimeMessageOutput(handleDidReceiveRuntimeMessageOutput));
+		listeners.add(session.onDidReceiveRuntimeMessageResult(handleDidReceiveRuntimeMessageOutput));
 
-		this._register(session.onDidReceiveRuntimeMessageUpdateOutput(async e => {
+		listeners.add(session.onDidReceiveRuntimeMessageUpdateOutput(async e => {
 			if (e.kind === RuntimeOutputKind.ViewerWidget) {
 				const previewId = this.previewWebviewId(session, e);
 				const entry = this._history.find(entry => entry.preview.previewId === previewId);
@@ -646,7 +659,7 @@ export class PositronPreviewService extends Disposable implements IPositronPrevi
 	 * @param session The runtime session that sent the event
 	 * @param event The event to handle
 	 */
-	private handleShowUrlEvent(session: ILanguageRuntimeSession, event: ShowUrlEvent) {
+	private async handleShowUrlEvent(session: ILanguageRuntimeSession, event: ShowUrlEvent) {
 		// Attempt to parse the URL. If it's not a valid URL, log an error
 		// and ignore it.
 		//
@@ -661,22 +674,24 @@ export class PositronPreviewService extends Disposable implements IPositronPrevi
 			return;
 		}
 
-		// Check to see whether we can handle this URL in the viewer; if we
-		// can't, hand it over to the opener service.
-		if (!this.canOpenInViewer(uri)) {
+		const allowTunneling = !!this._environmentService.remoteAuthority;
+
+		// Hand the URL over to the opener service if we can't handle it in
+		// the viewer, or if the user prefers localhost URLs in the browser.
+		if (!this.canOpenInViewer(uri) ||
+			!this._configurationService.getValue<boolean>('positron.viewer.openLocalhostUrls')) {
 			this._openerService.open(uri, {
 				openExternal: true,
+				allowTunneling,
 			});
 			return;
 		}
 
-		// If the user prefers to open localhost URLs in the browser, hand
-		// it over to the opener service.
-		if (!this._configurationService.getValue<boolean>('positron.viewer.openLocalhostUrls')) {
-			this._openerService.open(uri, {
-				openExternal: true,
-			});
-			return;
+		// Resolve only now: on a server, the resolved URL has the server's host name, not localhost.
+		try {
+			uri = (await this._openerService.resolveExternalUri(uri, { allowTunneling })).resolved;
+		} catch {
+			// Noop; use the original URI
 		}
 
 		// Look up the extension. For accounting purposes, we need to
@@ -709,7 +724,8 @@ export class PositronPreviewService extends Disposable implements IPositronPrevi
 		// Extract the hostname; if it's not localhost, we can't handle it in
 		// the viewer.
 		const hostname = new URL(uri.toString(true)).hostname;
-		if (!isLocalhost(hostname)) {
+		// On a remote, the resolver also forwards an all-interfaces address.
+		if (!isLocalhost(hostname) && !(this._environmentService.remoteAuthority && isAllInterfaces(hostname))) {
 			return false;
 		}
 

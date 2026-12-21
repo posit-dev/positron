@@ -11,7 +11,7 @@ import { MainContext, IWebviewPortMapping, WebviewExtensionDescription, ExtHostQ
 import { URI, UriComponents } from '../../../../base/common/uri.js';
 import { IProcessEnvironment, OperatingSystem } from '../../../../base/common/platform.js';
 import { IEditorContext } from '../../../services/frontendMethods/common/editorContext.js';
-import { IPackageRepositoryRequest, IPackageRepositoryResponse } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { IPackageMetadataOptions, IPackageRepositoryRequest, IPackageRepositoryResponse } from '../../../services/runtimeSession/common/runtimeSessionService.js';
 import { RuntimeClientType, LanguageRuntimeSessionChannel } from './extHostTypes.positron.js';
 import { IRange } from '../../../../editor/common/core/range.js';
 import { INotebookCellOutputDTO, INotebookContextDTO, NotebookCellType } from '../../../common/positron/notebookAssistant.js';
@@ -196,7 +196,7 @@ export interface ExtHostLanguageRuntimeShape {
 	$updateAllPackages(handle: number, token: CancellationToken): Promise<void>;
 	$searchPackages(handle: number, query: string, token: CancellationToken): Promise<LanguageRuntimePackage[]>;
 	$searchPackageVersions(handle: number, name: string, token: CancellationToken): Promise<string[]>;
-	$getPackageMetadata(handle: number, packageNames: string[], token: CancellationToken): Promise<Record<string, Partial<LanguageRuntimePackage>> | undefined>;
+	$getPackageMetadata(handle: number, packageNames: string[], options: IPackageMetadataOptions | undefined, token: CancellationToken): Promise<Record<string, Partial<LanguageRuntimePackage>> | undefined>;
 	$packageRepositoryUrl(handle: number, token: CancellationToken): Promise<string | undefined>;
 	$packageRepositoryRequest(handle: number, request: IPackageRepositoryRequest, token: CancellationToken): Promise<IPackageRepositoryResponse>;
 	$listMissingPackages(handle: number, target: RuntimeMissingPackagesTarget, token: CancellationToken): Promise<RuntimeMissingPackage[]>;
@@ -610,6 +610,25 @@ export interface MainThreadNotebookFeaturesShape extends IDisposable {
 	$reorderCells(notebookUri: string, newOrder: number[]): Promise<void>;
 	$scrollToCellIfNeeded(notebookUri: string, cellIndex: number): Promise<void>;
 	$clearCellOutputs(notebookUri: string, cellIndices?: number[]): Promise<void>;
+	$getOutputCache(): Promise<IOutputCacheDTO | undefined>;
+	$loadOutputsFromFile(notebookUri: UriComponents, file: UriComponents): Promise<ILoadOutputsResultDTO>;
+}
+
+/**
+ * Where the notebook output cache lives, as sent to the extension host.
+ */
+export interface IOutputCacheDTO {
+	readonly uri: UriComponents;
+	readonly schema: number;
+}
+
+/**
+ * The result of loading outputs from a file, as sent to the extension host.
+ */
+export interface ILoadOutputsResultDTO {
+	readonly matched: number;
+	readonly skipped: number;
+	readonly live: boolean;
 }
 
 /**

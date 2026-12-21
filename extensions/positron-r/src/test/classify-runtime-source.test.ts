@@ -106,7 +106,7 @@ suite('classifyRRuntimeSource', () => {
 	});
 
 	test('classifies conda metadata over a cask path (#15300)', () => {
-		// With `positron.r.interpreters.condaDiscovery` on, the same miniforge
+		// With `r.interpreters.condaDiscovery` on, the same miniforge
 		// environment arrives with conda metadata and must be labelled Conda.
 		assert.strictEqual(
 			classifyRRuntimeSource(

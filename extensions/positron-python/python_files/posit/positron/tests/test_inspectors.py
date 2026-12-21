@@ -903,6 +903,47 @@ def test_get_children(data: Any, expected: Iterable) -> None:
     assert children == expected
 
 
+def test_inspect_sklearn_estimator_children(monkeypatch) -> None:
+    ensemble = pytest.importorskip("sklearn.ensemble")
+    svm = pytest.importorskip("sklearn.svm")
+    x = np.random.default_rng(0).normal(size=(50, 2))
+    y = (x[:, 0] > 0).astype(int)
+
+    # Listing children must not evaluate properties, which can be slow on large models
+    calls = []
+    monkeypatch.setattr(
+        ensemble.RandomForestClassifier,
+        "estimators_samples_",
+        property(lambda _self: calls.append(1)),
+    )
+    forest = ensemble.RandomForestClassifier(n_estimators=2).fit(x, y)
+    inspector = get_inspector(forest)
+    assert isinstance(inspector, inspectors.SklearnEstimatorInspector)
+    assert "estimators_samples_" in inspector.get_children()
+    assert inspector.get_length() == len(list(inspector.get_children()))
+    assert calls == []
+
+    # Methods hidden by sklearn's available_if stay hidden
+    children = list(get_inspector(svm.SVC().fit(x, y)).get_children())
+    assert "predict" in children
+    assert "predict_proba" not in children
+
+    # Fitted-attribute properties are hidden before fitting
+    unfitted = list(get_inspector(ensemble.RandomForestClassifier()).get_children())
+    assert "feature_importances_" not in unfitted
+    assert "estimators_samples_" not in unfitted
+    assert "n_estimators" in unfitted
+
+
+def test_inspect_sklearn_estimator_subclass() -> None:
+    ensemble = pytest.importorskip("sklearn.ensemble")
+
+    class MyForest(ensemble.RandomForestClassifier):
+        pass
+
+    assert isinstance(get_inspector(MyForest()), inspectors.SklearnEstimatorInspector)
+
+
 @pytest.mark.parametrize(
     ("value", "key", "expected"),
     [

@@ -20,12 +20,12 @@ import { isAxiosError } from 'axios';
 import { KallichoreServerState } from './ServerState.js';
 import { KallichoreApiInstance, KallichoreTransport } from './KallichoreApiInstance.js';
 import { KallichoreInstances } from './KallichoreInstances.js';
-import { DefinitionTerminalEnvironment, getModuleInitScript, InterpreterDefinition, resolveDefinitionEnv } from './interpreterDefinition';
+import { DefinitionTerminalEnvironment, getModuleInitScript, InterpreterDefinition, InterpreterEnvironmentSetup, resolveDefinitionEnv } from './interpreterDefinition';
 import { DapComm } from './DapComm';
 import { HandshakeSocket } from './HandshakeSocket.js';
 import { describeServerOutput, findTerminalPathOverride, terminalEnvSetting } from './serverOutput.js';
-import { COPY_MCP_DETAILS_COMMAND, McpChannelTarget, McpFrontend, loadMcpState, mcpFeatureEnabled, saveMcpState } from './McpFrontend.js';
-import { CONFIGURE_AGENT_COMMAND, configureAgent, onMcpRegistered, promptToEnable, removeConfiguredAgents } from './McpAgentConfig.js';
+import { McpChannelTarget, McpFrontend, loadMcpState, mcpFeatureEnabled, saveMcpState } from './McpFrontend.js';
+import { CONFIGURE_AGENT_COMMAND, SHOW_CONNECTION_DETAILS_COMMAND, configureAgent, onMcpRegistered, promptToEnable, removeConfiguredAgents, showConnectionDetails } from './McpAgentConfig.js';
 import { MCP_DEFINITION_PROVIDER_ID, McpServerDefinitions } from './McpServerDefinitions.js';
 import { MCP_ENV_VARS } from './mcpConnection.js';
 import { McpClientsStatusBar, SHOW_CONNECTED_AGENTS_COMMAND, showConnectedAgents } from './McpClientsStatusBar.js';
@@ -380,7 +380,7 @@ export class KCApi implements PositronSupervisorApi {
 			_context.environmentVariableCollection,
 			MCP_ENV_VARS,
 			sessionId => positron.runtime.getSession(sessionId),
-			session => this.getTerminalDefinitionEnv(session));
+			session => this.getInterpreterDefinitionEnv(session));
 		_context.subscriptions.push(positron.runtime.onDidChangeForegroundSession(sessionId => {
 			this._terminalEnvironment.update(sessionId).catch(err => {
 				this.log(`Failed to update terminal environment: ${summarizeError(err)}`);
@@ -458,8 +458,8 @@ export class KCApi implements PositronSupervisorApi {
 			suspendStore.notifyChanged();
 		}));
 
-		this._context.subscriptions.push(vscode.commands.registerCommand(COPY_MCP_DETAILS_COMMAND, () => {
-			return this._mcp.copyConnectionDetails();
+		this._context.subscriptions.push(vscode.commands.registerCommand(SHOW_CONNECTION_DETAILS_COMMAND, () => {
+			return showConnectionDetails(this._mcp.launch, this._mcp.connection);
 		}));
 
 		this._context.subscriptions.push(vscode.commands.registerCommand(SHOW_CONNECTED_AGENTS_COMMAND, () => {
@@ -467,7 +467,7 @@ export class KCApi implements PositronSupervisorApi {
 		}));
 
 		this._context.subscriptions.push(vscode.commands.registerCommand(CONFIGURE_AGENT_COMMAND, (agentId?: string) => {
-			return configureAgent(this._context, this._mcp.launch, agentId);
+			return configureAgent(this._context, this._mcp.launch, this._mcp.connection, agentId);
 		}));
 
 		// Listen for changes to the idle shutdown hours config setting; if the
@@ -1609,6 +1609,25 @@ export class KCApi implements PositronSupervisorApi {
 	}
 
 	/**
+	 * Get the environment variables that loading modules, sourcing a startup
+	 * script, and setting variables produce, as for an interpreter definition,
+	 * starting from this process's environment.
+	 *
+	 * @param setup The modules, startup script, and variables.
+	 * @returns The variables that are set or changed, by name.
+	 */
+	async resolveEnvironmentSetup(setup: InterpreterEnvironmentSetup): Promise<Record<string, string>> {
+		const baseEnv: Record<string, string> = {};
+		for (const [name, value] of Object.entries(process.env)) {
+			if (value !== undefined) {
+				baseEnv[name] = value;
+			}
+		}
+		const moduleInit = setup.startupScript || setup.modules?.length ? await getModuleInitScript() : undefined;
+		return resolveDefinitionEnv(setup, baseEnv, process.platform, moduleInit);
+	}
+
+	/**
 	 * Get a function that resolves the environment variables of the
 	 * interpreter definition a runtime is a variant of. It reads the setting
 	 * each time it is called, so a restart applies edits to the definition, and
@@ -1646,13 +1665,14 @@ export class KCApi implements PositronSupervisorApi {
 	}
 
 	/**
-	 * Get the variables a session's interpreter definition sets, for its
-	 * terminals.
+	 * Get the variables a session's interpreter definition sets, such as the
+	 * ones its modules set. Used for the session's terminals, and by language
+	 * extensions for the processes they start with the session's interpreter.
 	 *
 	 * @param session The session
 	 * @returns The variables, or none if the session has no definition
 	 */
-	private async getTerminalDefinitionEnv(session: positron.BaseLanguageRuntimeSession): Promise<Record<string, string>> {
+	async getInterpreterDefinitionEnv(session: positron.BaseLanguageRuntimeSession): Promise<Record<string, string>> {
 		const label = session.runtimeMetadata.interpreterDefinition;
 		if (!label) {
 			return {};

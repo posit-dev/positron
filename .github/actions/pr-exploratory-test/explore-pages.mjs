@@ -59,8 +59,53 @@ export function accordion(id, title, count, body, attrs = '') {
 		+ `\n<div class="acc-body" id="${id}-body" hidden>\n${body}\n</div>\n</section>`;
 }
 
+/**
+ * A breakdown row's bar, on a scale shared with its section: `ratio` is this row's count over the largest row's.
+ * The counted parts sit flush, then one tail for the rest. Each part is { n, cls, title, attrs }; `tag` is span or button.
+ */
+export function rowBar(counted, tail, ratio, tag = 'span') {
+	// A plain span has no name a screen reader reads, and the count can be hidden, so it carries its title as hidden text. Buttons have an aria-label.
+	const said = p => tag === 'span' ? `<span class="c" aria-hidden="true">${p.n}</span><span class="vh">${p.title}</span>` : `<span class="c">${p.n}</span>`;
+	const part = p => `<${tag} class="seg ${p.cls}" style="flex:${p.n} 1 0"${p.attrs ?? ''} title="${p.title}">${said(p)}</${tag}>`;
+	const sum = counted.reduce((s, p) => s + p.n, 0);
+	// The 6px before the tail sits outside the scale, so segment widths stay proportional to counts.
+	const gap = sum && tail ? 6 : 0;
+	return `<span class="rbar" style="width:calc((100% - 6px) * ${Math.round(ratio * 1e4) / 1e4} + ${gap}px)">`
+		+ (sum ? `<span class="rb-counted" style="flex:${sum} 1 0">${counted.map(part).join('')}</span>` : '')
+		+ (tail ? part({ ...tail, cls: `rb-tail ${tail.cls}` }) : '') + '</span>';
+}
+
+/**
+ * A big bar's grid columns, one per segment sized by its count. The first `k` are the counted group; a 4px track
+ * between the two groups makes them 10px apart (3px gap, 4px, 3px gap). The fr columns share what is left, so the bar still fills its width.
+ */
+export function barColumns(ns, k) {
+	const cols = ns.map(n => `minmax(0, ${n}fr)`);
+	if (k && k < cols.length) {
+		cols.splice(k, 0, '4px');
+	}
+	return cols.join(' ');
+}
+
+/**
+ * Whether a big-bar segment fits its count and label, guessed for the page's full width; the script measures the real one.
+ * About 7.6px a label character, 11px a digit, and 34px of padding and gap. `split` is whether the 10px gap between the groups is there.
+ */
+export const fitsLabel = (label, n, total, segs, split) => n / total * (1040 - 3 * (segs - 1) - (split ? 7 : 0)) >= label.length * 7.6 + String(n).length * 11 + 34;
+
+/**
+ * Under a big bar, names for the segments whose label didn't fit, shown when 2 or more didn't. `items` are { key, label, fits } in bar order,
+ * the first `k` the counted group: they sit left under its bracket, the rest right under theirs. Decorative: each segment has its own aria-label.
+ */
+export function barKey(items, k) {
+	const item = o => `<span class="ki" data-key="${o.key}"${o.fits ? ' hidden' : ''}><i class="o-${o.key}"></i>${o.label}</span>`;
+	const side = (list, cls, col) => list.length ? `<span class="${cls}" style="grid-column:${col}">${list.map(item).join('')}</span>` : '';
+	return `<div class="key" aria-hidden="true"${items.filter(o => !o.fits).length < 2 ? ' hidden' : ''}>`
+		+ side(items.slice(0, k), 'ks', `1 / span ${k}`) + side(items.slice(k), 'ks r', `${k ? k + 2 : 1} / -1`) + '</div>';
+}
+
 /** The view functions the browser needs a copy of, for each page's VIEW_SOURCE. */
-export const SHARED_VIEW = { day, time, minusDays, isDay, resolveRange, rangeText, accordion };
+export const SHARED_VIEW = { day, time, minusDays, isDay, resolveRange, rangeText, accordion, rowBar, barColumns, fitsLabel, barKey };
 export const SHARED_CONSTS = { PRESETS, REPO_URL, PAGES };
 
 /** The flat chip that switches between the two pages; plain links, so it works without JavaScript. */
@@ -154,18 +199,34 @@ section{display:flex;flex-direction:column;gap:16px}
 .bar.big{height:56px}
 .seg{box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;border-radius:3px;font-size:12px;font-weight:500}
 .bar.big .seg{border-radius:0;gap:10px;padding:0;font-size:18px;font-weight:600;text-decoration:none;transition:opacity .15s}
-.bar.big .seg:has(span){justify-content:flex-start;padding:0 12px}
-.bar.big .seg:first-child{border-top-left-radius:6px;border-bottom-left-radius:6px}.bar.big .seg:last-child{border-top-right-radius:6px;border-bottom-right-radius:6px}
-.bar.big .seg span{font-size:14px;font-weight:500}
+.bar.big .seg{position:relative}.bar.big .seg.fit{justify-content:flex-start;padding:0 12px}
+.bar.big .seg:first-child,.bar.big .seg.g2{border-top-left-radius:6px;border-bottom-left-radius:6px}.bar.big .seg:last-child,.bar.big .seg:has(+.g2){border-top-right-radius:6px;border-bottom-right-radius:6px}
+.bar.big .seg .cnt{font-size:18px;font-weight:inherit}.bar.big .seg .lbl{font-size:14px;font-weight:500}
+/* Kept in the layout but out of sight, so the script can measure it. */
+.bar.big .seg:not(.fit) .lbl{position:absolute;visibility:hidden}
 .bar.big .seg:focus-visible{outline:2px solid #2B2A27;outline-offset:2px}
-.bar.big:has(.seg:hover,.seg:focus-visible) .seg:not(:hover,:focus-visible){opacity:.35}
-.under{grid-column:1 / -1;position:relative;min-height:20px;margin-top:4px}
+.bar.big:has(.seg:hover,.seg:focus-visible,.seg.hl) .seg:not(:hover,:focus-visible,.hl){opacity:.35}
+.under{grid-column:1 / -1;display:grid;grid-template-columns:subgrid;position:relative;min-height:20px;margin-top:4px}
+/* The key keeps its row when hidden, so nothing moves. */
+.key{grid-column:1 / -1;display:grid;grid-template-columns:subgrid;font-size:12px;font-weight:400;color:#6B6862}.key[hidden]{display:grid;visibility:hidden}
+/* An entry stays on one line; on the right it can run left past a narrow group. */
+.ks{display:flex;flex-wrap:wrap;gap:6px 16px;min-width:0}.ks.r{justify-content:flex-end}
+.ki{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}.ki[hidden]{display:none}
+/* The segment's own fill, stripes or outline at swatch size; outlines drop to 1px. */
+.key .ki i{flex:0 0 auto;display:inline-block;width:10px;height:10px;border-radius:2px;box-sizing:border-box;border-width:1px}
 .seg-detail[hidden],.acc-body[hidden]{display:none}
-.seg-detail{position:absolute;top:0;left:0;right:0;z-index:1;min-height:48px;background:#F5F4F0;display:flex;align-items:center;gap:20px;min-width:0}
+.seg-detail{position:absolute;top:0;bottom:0;left:0;right:0;z-index:1;min-height:48px;background:#F5F4F0;display:flex;align-items:center;gap:20px;min-width:0}
 .hero{flex:0 0 auto;font-family:'Source Serif 4',Georgia,serif;font-size:44px;font-weight:600;line-height:1}
 .seg-detail>div{display:flex;flex-direction:column;gap:2px;min-width:0}
 .what{font-size:15px;font-weight:600;color:#2B2A27}
 .def{font-size:14px;color:#3A3833}
+.rbar{display:flex;height:24px;max-width:100%;min-width:0}
+.rbar .seg{min-width:0;padding:0;border-radius:0;font:500 12px 'IBM Plex Sans',sans-serif;font-variant-numeric:tabular-nums;container-type:inline-size}
+.rb-counted{display:flex;gap:1px;min-width:0}
+.rb-counted .seg:first-child{border-top-left-radius:3px;border-bottom-left-radius:3px}.rb-counted .seg:last-child{border-top-right-radius:3px;border-bottom-right-radius:3px}
+.rbar .rb-tail{border-radius:3px}.rb-counted+.rb-tail{margin-left:6px}
+@container (width < 22px){.rbar .c{display:none}}
+.rbar .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .foot{margin:12px 0 0;font-size:13px;color:#7A766F}
 .accordion{display:flex;flex-direction:column;border-top:1px solid #E4E1D9}
 .accordion section{gap:0;border-bottom:1px solid #E4E1D9}
@@ -191,6 +252,26 @@ footer a.quiet{color:inherit;text-decoration:none}footer a.quiet:hover{color:#2F
 export const SHELL_SCRIPT = `
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
+// A big-bar segment shows its label when count + label + 34px fit; otherwise the key under the bar names it, shown when 2 or more don't.
+const fitBar = () => {
+	$$('.bar.big .seg').forEach(s => {
+		const w = el => s.querySelector(el).getBoundingClientRect().width;
+		const fit = w('.lbl') + w('.cnt') + 34 <= s.getBoundingClientRect().width;
+		s.classList.toggle('fit', fit);
+		const k = $('.key [data-key="' + s.dataset.key + '"]');
+		if (k) { k.hidden = fit; }
+	});
+	const key = $('.key');
+	if (key) { key.hidden = $$('.key .ki:not([hidden])').length < 2; }
+};
+addEventListener('resize', fitBar);
+document.fonts?.ready.then(fitBar);
+// Hovering a key entry highlights its segment as hovering the segment does; clicking it clicks the segment.
+const keySeg = t => { const k = t?.closest?.('.key .ki'); return k ? $('.bar.big .seg[data-key="' + k.dataset.key + '"]') : null; };
+const highlight = s => $$('.bar.big .seg').forEach(x => x.classList.toggle('hl', x === s));
+document.addEventListener('mouseover', e => highlight(keySeg(e.target)));
+document.addEventListener('mouseout', e => { if (!e.relatedTarget) { highlight(null); } });
+document.addEventListener('click', e => { const s = keySeg(e.target); if (s) { s.click(); } });
 const btn = $('.range-btn');
 const menu = $('.range-menu');
 const items = $$('[role=menuitemradio]');

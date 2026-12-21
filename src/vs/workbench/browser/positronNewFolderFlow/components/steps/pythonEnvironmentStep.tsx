@@ -33,6 +33,7 @@ import { usePositronReactServicesContext } from '../../../../../base/browser/pos
 import { Button } from '../../../../../base/browser/ui/positronComponents/button/button.js';
 import { positronClassNames } from '../../../../../base/common/positronUtilities.js';
 import { URI } from '../../../../../base/common/uri.js';
+import { pathUriToLabel } from '../../../utils/path.js';
 
 // Where the Conda callout sends users who do not have Conda installed.
 const CONDA_INSTALL_DOCS_URL = 'https://www.anaconda.com/docs/getting-started/installation';
@@ -206,7 +207,8 @@ export const PythonEnvironmentStep = (props: PropsWithChildren<NewFolderFlowStep
 								maxLength={65}
 								pathComponents={
 									locationForNewEnv(
-										context.parentFolder.path,
+										// The URI path is '/C:/...' on Windows, so use the native label.
+										pathUriToLabel(context.parentFolder, context.services.labelService),
 										context.folderName,
 										envProviderNameForId(envProviderId, envProviders!),
 										envName

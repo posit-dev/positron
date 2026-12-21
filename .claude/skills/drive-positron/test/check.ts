@@ -11,7 +11,7 @@
 // unit    node --test over test/*.test.ts and heal/*.test.ts
 // pagefn  page functions and browser functions are self-contained (page-fns.ts),
 //         and the check still catches a planted violation
-// lint    the repo's eslint, errors only; and ASCII only in scripts/, test/, heal/ and
+// lint    the repo's oxlint, errors only; and ASCII only in scripts/, test/, heal/ and
 //         the docs (write a product's non-ASCII label as an escape, \u00B7)
 // help    every .sh parses (bash -n), has a Usage header, and prints exactly that
 //         header for --help and -h through usage() in dp-lib.ts; every dp.ts
@@ -91,7 +91,7 @@ const checks: Record<string, () => string[] | Promise<string[]>> = {
 	lint: () => {
 		const files = [...filesIn(scripts), ...ts(test), ...(existsSync(heal) ? filesIn(heal) : []), ...['SKILL.md', 'CONTRIBUTING.md', 'test/README.md'].map(f => join(skill, f))];
 		const ascii = files.flatMap(f => readFileSync(f, 'utf8').split('\n').flatMap((l, i) => /[^\x00-\x7F]/.test(l) ? [`${f.slice(skill.length + 1)}:${i + 1}: not ASCII: ${l.trim().slice(0, 80)}`] : []));
-		return [...ascii, ...run(process.execPath, [bin('eslint', 'eslint'), '--quiet', ...ts(scripts), ...ts(test), ...tsIn(heal)])];
+		return [...ascii, ...run(process.execPath, [bin('oxlint', 'oxlint'), '--quiet', ...ts(scripts), ...ts(test), ...tsIn(heal)])];
 	},
 
 	help: async () => {

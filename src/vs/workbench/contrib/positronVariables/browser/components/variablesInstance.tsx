@@ -5,6 +5,7 @@
 
 // CSS.
 import './variablesInstance.css';
+import '../../../../browser/positronViewPane/media/positronFocusRing.css';
 import '../../../../../base/browser/ui/positronComponents/positronScrollbar.css';
 
 // React.
@@ -13,6 +14,7 @@ import { KeyboardEvent, useEffect, useRef, useState } from 'react';
 // Other dependencies.
 import * as DOM from '../../../../../base/browser/dom.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
+import { positronClassNames } from '../../../../../base/common/positronUtilities.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { useStateRef } from '../../../../../base/browser/ui/react/useStateRef.js';
 import { FixedSizeList as List, ListChildComponentProps } from 'react-window';
@@ -584,7 +586,8 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 		// eslint-disable-next-line jsx-a11y/no-static-element-interactions -- existing debt: this focusable container handles the list's navigation keys and has no role yet.
 		<div
 			ref={outerRef}
-			className={'variables-instance state-' + clientState}
+			// Rows show focus only when one is selected, so the list shows it otherwise.
+			className={positronClassNames('variables-instance', `state-${clientState}`, { 'positron-focus-ring-no-item': !selectedId })}
 			data-testid={`variables-${props.positronVariablesInstance.session.sessionId}`}
 			// An inactive instance sits behind the active one (z-index), so take it out of
 			// the accessibility tree and the tab order too.
