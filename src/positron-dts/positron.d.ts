@@ -4173,6 +4173,9 @@ declare module 'positron' {
 		 * The language IDs that have a runtime provider: every `languageRuntimes`
 		 * contribution, whether or not its extension has activated, plus any
 		 * language with a registered runtime.
+		 *
+		 * Can be empty for extensions that activate ahead of normal startup
+		 * (e.g. remote resolvers), so also listen to {@link onDidChangeLanguageIds}.
 		 */
 		export const languageIds: readonly string[];
 
