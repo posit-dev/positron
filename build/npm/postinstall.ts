@@ -309,7 +309,9 @@ function generateRehWebPackageJson(): void {
 
 	const packageJsonPath = path.join(remoteDir, 'reh-web', 'package.json');
 	const contents = JSON.stringify(merged, null, '\t');
-	if (!fs.existsSync(packageJsonPath) || fs.readFileSync(packageJsonPath, 'utf8') !== contents) {
+	// Git checks the file out with CRLF on Windows. Compare without the CRs, or every install rewrites
+	// it with LF and Git lists it as modified.
+	if (!fs.existsSync(packageJsonPath) || fs.readFileSync(packageJsonPath, 'utf8').replaceAll('\r\n', '\n') !== contents) {
 		fs.writeFileSync(packageJsonPath, contents);
 		log('remote/reh-web', 'Generated package.json from remote/package.json and remote/web/package.json');
 	}
