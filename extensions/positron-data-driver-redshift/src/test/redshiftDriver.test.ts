@@ -155,11 +155,11 @@ suite('Redshift Driver Tests', () => {
 		await conn.disconnect();
 	});
 
-	test('Schemas group excludes PostgreSQL temporary schemas', async () => {
-		let schemaQuery = '';
+	test('Schemas queries exclude PostgreSQL temporary schemas', async () => {
+		const schemaQueries: string[] = [];
 		const client = createMockClient(sql => {
-			if (sql.includes('information_schema.schemata')) {
-				schemaQuery = sql;
+			if (sql.includes('information_schema.schemata') || sql.includes('SVV_ALL_SCHEMAS')) {
+				schemaQueries.push(sql);
 				return { rows: [{ schema_name: 'public' }] };
 			}
 			return { rows: [] };
@@ -167,8 +167,11 @@ suite('Redshift Driver Tests', () => {
 
 		const schemas = await createSchemasGroupNode(client, noopHost).getChildren!();
 		assert.deepStrictEqual(schemas.map(schema => schema.name), ['public']);
-		assert.ok(schemaQuery.includes("LEFT(schema_name, 8) <> 'pg_temp_'"));
-		assert.ok(schemaQuery.includes("LEFT(schema_name, 14) <> 'pg_toast_temp_'"));
+		const [databaseSchemasGroup] = await createDatabaseNode(client, noopHost, 'dev').getChildren!();
+		assert.deepStrictEqual((await databaseSchemasGroup.getChildren!()).map(schema => schema.name), ['public']);
+		assert.strictEqual(schemaQueries.length, 2);
+		assert.ok(schemaQueries.every(sql => sql.includes("LEFT(schema_name, 8) <> 'pg_temp_'")));
+		assert.ok(schemaQueries.every(sql => sql.includes("LEFT(schema_name, 14) <> 'pg_toast_temp_'")));
 	});
 
 	test('Schemas group with no user schemas returns no children', async () => {
