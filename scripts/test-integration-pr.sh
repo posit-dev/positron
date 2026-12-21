@@ -45,7 +45,7 @@ fi
 # Retry wrapper for the suites launched through `vscode-test`. Headless Electron
 # intermittently GP-faults during startup, in libexpat while fontconfig
 # initializes fonts on a worker thread (stack: libexpat <- libfontconfig <-
-# libpangoft2), before any test runs. `npm run test-extension` swallows the
+# libpangoft2), before any test runs. `pnpm run test-extension` swallows the
 # child's 139 and exits 1, so the exit code alone cannot identify it -- match on
 # the crash line `vscode-test` prints instead. Anything else is a real test
 # failure and is returned immediately so it is never masked. Mirrors
@@ -72,115 +72,115 @@ run_extension_suite() {
 echo
 echo "### Authentication tests"
 echo
-run_extension_suite npm run test-extension -- -l authentication
+run_extension_suite pnpm run test-extension -l authentication
 kill_app
 
 echo
 echo "### Positron Code Cells tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-code-cells
+run_extension_suite pnpm run test-extension -l positron-code-cells
 kill_app
 
 echo
 echo "### Positron Skills tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-skills
+run_extension_suite pnpm run test-extension -l positron-skills
 kill_app
 
 echo
 echo "### Positron SQL tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-sql
+run_extension_suite pnpm run test-extension -l positron-sql
 kill_app
 
 echo
 echo "### Next Edit Suggestions tests"
 echo
-run_extension_suite npm run test-extension -- -l next-edit-suggestions
+run_extension_suite pnpm run test-extension -l next-edit-suggestions
 kill_app
 
 echo
 echo "### Positron R tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-r
+run_extension_suite pnpm run test-extension -l positron-r
 kill_app
 
 echo
 echo "### Positron R connections tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-connections
+run_extension_suite pnpm run test-extension -l positron-connections
 kill_app
 
 echo
 echo "### Positron Run App tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-run-app
+run_extension_suite pnpm run test-extension -l positron-run-app
 kill_app
 
 echo
 echo "### Positron Supervisor tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-supervisor
+run_extension_suite pnpm run test-extension -l positron-supervisor
 kill_app
 
 echo
 echo "### Positron DuckDB tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-duckdb
+run_extension_suite pnpm run test-extension -l positron-duckdb
 kill_app
 
 echo
 echo "### Positron DuckDB data connection tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-data-driver-duckdb
+run_extension_suite pnpm run test-extension -l positron-data-driver-duckdb
 kill_app
 
 echo
 echo "### Positron SQLite data connection tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-data-driver-sqlite
+run_extension_suite pnpm run test-extension -l positron-data-driver-sqlite
 kill_app
 
 echo
 echo "### Positron Databricks data connection tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-data-driver-databricks
+run_extension_suite pnpm run test-extension -l positron-data-driver-databricks
 kill_app
 
 echo
 echo "### Positron Connect Pins data connection tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-data-driver-pins
+run_extension_suite pnpm run test-extension -l positron-data-driver-pins
 kill_app
 
 echo
 echo "### Positron ODBC data connection tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-data-driver-odbc
+run_extension_suite pnpm run test-extension -l positron-data-driver-odbc
 kill_app
 
 echo
 echo "### Positron PostgreSQL data connection tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-data-driver-postgresql
+run_extension_suite pnpm run test-extension -l positron-data-driver-postgresql
 kill_app
 
 echo
 echo "### Positron Redshift data connection tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-data-driver-redshift
+run_extension_suite pnpm run test-extension -l positron-data-driver-redshift
 kill_app
 
 echo
 echo "### Positron Snowflake data connection tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-data-driver-snowflake
+run_extension_suite pnpm run test-extension -l positron-data-driver-snowflake
 kill_app
 
 echo
 echo "### Positron Zed tests"
 echo
-run_extension_suite npm run test-extension -- -l positron-zed
+run_extension_suite pnpm run test-extension -l positron-zed
 kill_app
 
 # Cleanup

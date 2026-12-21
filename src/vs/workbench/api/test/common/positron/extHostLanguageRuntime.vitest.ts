@@ -5,7 +5,7 @@
 
 import type * as positron from 'positron';
 import { DeferredPromise } from '../../../../../base/common/async.js';
-import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
+import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { CancellationError } from '../../../../../base/common/errors.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
@@ -564,6 +564,25 @@ describe('ExtHostLanguageRuntime', () => {
 			const init = await runtime.$createLanguageRuntimeSession(runtimeMetadata, sessionMetadata, 'test');
 
 			expect(init.capabilities).toEqual({ listMissingPackages: true, getMissingPackageProbe: true });
+			await runtime.$disposeLanguageRuntime(init.handle);
+		});
+	});
+
+	describe('$getPackageMetadata', () => {
+		it('passes the options to the package manager and returns its map as a plain object', async () => {
+			const getPackageMetadata = vi.fn(async () => new Map([['dplyr', { outdated: true, latestVersion: '2.0.0' }]]));
+			class PackagesSession extends TestSession {
+				override getPackageManager(): positron.LanguageRuntimePackageManager {
+					return stubInterface<positron.LanguageRuntimePackageManager>({ getPackageMetadata });
+				}
+			}
+			runtime.registerLanguageRuntimeManager(extension, 'r', new TestManager(new PackagesSession()));
+			const init = await runtime.$createLanguageRuntimeSession(runtimeMetadata, sessionMetadata, 'test');
+
+			const result = await runtime.$getPackageMetadata(init.handle, ['dplyr'], { forceRefresh: true }, CancellationToken.None);
+
+			expect(getPackageMetadata).toHaveBeenCalledWith(['dplyr'], CancellationToken.None, { forceRefresh: true });
+			expect(result).toEqual({ dplyr: { outdated: true, latestVersion: '2.0.0' } });
 			await runtime.$disposeLanguageRuntime(init.handle);
 		});
 	});

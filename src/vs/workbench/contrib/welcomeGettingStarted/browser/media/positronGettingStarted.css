@@ -13,3 +13,33 @@
 .monaco-workbench .part.editor > .content .gettingStartedContainer .gettingStartedSlideDetails .getting-started-step .shortcut-message {
 	display: none;
 }
+
+/*
+ * Upstream hides the step media in the narrow layout. In a Positron walkthrough
+ * the markdown media is the content of the step, so `placeStepMedia` moves it
+ * below the selected step. The step list takes its full height, so that the
+ * page scrolls as one unit. The `.gettingStarted` class makes the rule win over
+ * the upstream rules for the same element in any load order of the two files.
+ */
+.monaco-workbench .part.editor > .content .gettingStartedContainer.width-semi-constrained .gettingStarted .gettingStartedSlideDetails .gettingStartedDetailsContent.markdown {
+	grid-template-rows: 0 max-content max-content auto;
+}
+
+/*
+ * The page scrolls in this layout, so the back button gets its own row above the scroll area.
+ * The 30px is the height of the `back` grid row in upstream's gettingStarted.css; keep them equal.
+ */
+.monaco-workbench .part.editor > .content .gettingStartedContainer.width-semi-constrained .gettingStartedSlideDetails:has(.gettingStartedDetailsContent.markdown) {
+	padding-top: 30px;
+}
+
+.monaco-workbench .part.editor > .content .gettingStartedContainer.width-semi-constrained .gettingStartedSlideDetails .steps-container .getting-started-media {
+	display: block;
+	height: 320px;
+	margin: 4px 0 12px;
+}
+
+/* A step whose markdown file is empty has nothing to show below it. */
+.monaco-workbench .part.editor > .content .gettingStartedContainer.width-semi-constrained .gettingStartedSlideDetails .steps-container .getting-started-media.empty {
+	display: none;
+}

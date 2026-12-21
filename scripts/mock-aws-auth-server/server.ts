@@ -65,7 +65,7 @@ function parseArgs(argv: string[]): Args {
 			case '--token-file': args.tokenFile = path.resolve(value); i++; break;
 			case '--fail': args.fail = true; break;
 			case '--help':
-				console.log('Usage: npm run mock-aws-auth-server -- [--port N] [--duration SECONDS] [--profile AWS_PROFILE] [--token-file PATH] [--fail]');
+				console.log('Usage: pnpm run mock-aws-auth-server [--port N] [--duration SECONDS] [--profile AWS_PROFILE] [--token-file PATH] [--fail]');
 				process.exit(0);
 		}
 	}

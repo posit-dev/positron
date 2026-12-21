@@ -6,6 +6,6 @@
 import { execSync } from 'child_process';
 
 // Compile the R kernel
-execSync('npm run install-kernel', {
+execSync('pnpm run install-kernel', {
 	stdio: 'inherit'
 });

@@ -65,9 +65,9 @@ with `--version`.
 ## Running it
 
 ```bash
-npm run mock-update-server                        # port 8902, one build newer than product.json
-npm run mock-update-server -- --port 9000
-npm run mock-update-server -- --version 2026.09.0-2 --commit aaaaaaa
+pnpm run mock-update-server                        # port 8902, one build newer than product.json
+pnpm run mock-update-server --port 9000
+pnpm run mock-update-server --version 2026.09.0-2 --commit aaaaaaa
 ```
 
 From VS Code, run the **Mock Update Server** task (Tasks: Run Task) instead.
@@ -124,7 +124,7 @@ Under `devUpdateTesting` the same command fetches the document itself and walks
 the simulated download, so it also works against this mock server:
 
 ```bash
-npm run mock-update-server -- --port 9000 --version 2026.09.0-1   # the "older" build
+pnpm run mock-update-server --port 9000 --version 2026.09.0-1   # the "older" build
 ```
 
 then enter `http://localhost:9000/positron/releases/mac/arm64/releases.json`, or

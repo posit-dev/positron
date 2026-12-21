@@ -3,9 +3,14 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 import { spawn } from 'node:child_process';
+import * as path from 'node:path';
 
 const DAEMONS = ['watch-client-transpile', 'watch-client', 'watch-extensions', 'watch-e2e'];
 const DEEMON_MISSING = /\[deemon\] No daemon running/;
+
+// Spawn the deemon shim directly rather than through `pnpm exec`: pnpm runs deemon as a separate
+// child, so killing the spawned process would leave deemon attached and holding the output pipe open.
+const DEEMON = `"${path.join(import.meta.dirname, '..', 'node_modules', '.bin', 'deemon')}"`;
 
 /**
  * Checks if a deemon daemon is running by attaching to it briefly.
@@ -16,7 +21,7 @@ const DEEMON_MISSING = /\[deemon\] No daemon running/;
  */
 function checkDaemon(name: string): Promise<'running' | 'stopped'> {
 	return new Promise((resolve) => {
-		const child = spawn('npx', ['deemon', '--attach', '--', 'npm', 'run', name], {
+		const child = spawn(DEEMON, ['--attach', '--', 'pnpm', 'run', name], {
 			stdio: ['ignore', 'pipe', 'pipe'],
 			shell: true,
 		});

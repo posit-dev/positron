@@ -536,7 +536,7 @@ if [[ "$WEB" == "1" ]]; then
 			[[ -n "$candidate" && -x "$candidate" ]] && { BROWSER="$candidate"; break; }
 		done
 	fi
-	[[ -n "$BROWSER" && -x "$BROWSER" ]] || { echo "[launch.sh] --web: no Chromium found${BROWSER:+ at $BROWSER}. Run npx playwright install chromium, or pass --browser <path>." >&2; exit 2; }
+	[[ -n "$BROWSER" && -x "$BROWSER" ]] || { echo "[launch.sh] --web: no Chromium found${BROWSER:+ at $BROWSER}. Run pnpm exec playwright install chromium, or pass --browser <path>." >&2; exit 2; }
 	# Sort the app arguments: the folder and --log are the server's, the rest
 	# (--no-sandbox, GL switches) are Chromium's, as they are Electron's.
 	SERVER_APP_ARGS=()
@@ -869,7 +869,7 @@ echo "[launch.sh] logs: $LOG_FILE" >&2
 if [[ -z "$APP" ]]; then
 	echo "[launch.sh] running pre-launch (ensures electron + compiled output + built-ins)..." >&2
 	echo "[launch.sh] WARNING: pre-launch writes to the shared .build/ and out/ directories in $REPO." >&2
-	echo "[launch.sh] WARNING: interrupting it can leave a built-in extension half-written; repair with 'npm run download-builtin-extensions'." >&2
+	echo "[launch.sh] WARNING: interrupting it can leave a built-in extension half-written; repair with 'pnpm run download-builtin-extensions'." >&2
 	if ! ( cd "$REPO" && node build/lib/preLaunch.ts ) >>"$LOG_FILE" 2>&1; then
 		echo "[launch.sh] pre-launch FAILED. Log tail:" >&2
 		tail -n 80 "$LOG_FILE" >&2

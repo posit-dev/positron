@@ -46,9 +46,9 @@
     ]
   },
   "scripts": {
-    "compile": "gulp compile-extension:positron-viewer && npm run build-preview",
-    "watch": "npm run build-preview && gulp watch-extension:positron-viewer",
-    "vscode:prepublish": "npm run build-ext && npm run build-preview",
+    "compile": "gulp compile-extension:positron-viewer && pnpm run build-preview",
+    "watch": "pnpm run build-preview && gulp watch-extension:positron-viewer",
+    "vscode:prepublish": "pnpm run build-ext && pnpm run build-preview",
     "build-ext": "node ../../node_modules/gulp/bin/gulp.js --gulpfile ../../build/gulpfile.extensions.js compile-extension:positron-viewer ./tsconfig.json",
     "build-preview": "node ./esbuild-preview",
     "compile-web": "node ./esbuild.browser.mts",

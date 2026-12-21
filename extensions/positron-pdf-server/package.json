@@ -39,7 +39,7 @@
 		"postinstall": "ts-node scripts/download-pdfjs.ts",
 		"compile": "gulp compile-extension:positron-pdf-server",
 		"watch": "gulp watch-extension:positron-pdf-server",
-		"vscode:prepublish": "npm run build-ext",
+		"vscode:prepublish": "pnpm run build-ext",
 		"build-ext": "node ../../node_modules/gulp/bin/gulp.js --gulpfile ../../build/gulpfile.extensions.js compile-extension:positron-pdf-server ./tsconfig.json"
 	},
 	"dependencies": {

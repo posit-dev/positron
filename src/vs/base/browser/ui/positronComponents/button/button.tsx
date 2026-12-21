@@ -92,9 +92,15 @@ export const Button = (props: PropsWithChildren<ButtonProps>) => {
 	React.useEffect(() => {
 		// If the mouse is inside, show the hover. This has the effect of showing the hover when
 		// mouseInside is set to true and updating the hover when the tooltip changes.
-		if (mouseInside) {
-			props.hoverManager?.showHover(buttonRef.current, props.tooltip);
+		if (!mouseInside) {
+			return;
 		}
+		const target = buttonRef.current;
+		props.hoverManager?.showHover(target, props.tooltip);
+
+		// Hide this button's hover when the mouse leaves, when the tooltip changes, and when the
+		// button unmounts.
+		return () => props.hoverManager?.hideHover(target);
 	}, [mouseInside, props.hoverManager, props.tooltip]);
 
 	/**
@@ -106,8 +112,10 @@ export const Button = (props: PropsWithChildren<ButtonProps>) => {
 		e.preventDefault();
 		e.stopPropagation();
 
-		// Hide the hover.
+		// Hide the hover, and keep it hidden until the mouse enters again. Otherwise a re-render
+		// while the mouse is still inside shows the hover again over what the press opened.
 		props.hoverManager?.hideHover();
+		setMouseInside(false);
 
 		// Raise the onPressed event if the button isn't disabled.
 		if (!props.disabled && !props.ariaDisabled && props.onPressed) {
@@ -168,8 +176,9 @@ export const Button = (props: PropsWithChildren<ButtonProps>) => {
 		// Clear the mouse inside state.
 		setMouseInside(false);
 
-		// Hide the hover.
-		props.hoverManager?.hideHover();
+		// Hide this button's hover now. The hover effect's cleanup also hides it, but only after
+		// React re-renders, and a fast click in that gap would land on the hover.
+		props.hoverManager?.hideHover(buttonRef.current);
 
 		// Call the onMouseLeave callback.
 		props.onMouseLeave?.();

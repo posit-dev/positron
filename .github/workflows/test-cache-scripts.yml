@@ -33,3 +33,5 @@ jobs:
         run: bash .github/cache-scripts/check-uncached-artifacts.test.sh
       - name: generate-package-locks-hash scenarios
         run: bash .github/cache-scripts/generate-package-locks-hash.test.sh
+      - name: repair-pnpm-links scenarios
+        run: bash .github/cache-scripts/repair-pnpm-links.test.sh

@@ -686,7 +686,7 @@ class InstallError extends Error {
 			`Then attempted to build from source via cargo. That also failed or cargo was not on PATH.`,
 			``,
 			`To fix:`,
-			`  - Install Rust via https://rustup.rs and re-run \`npm install\`, OR`,
+			`  - Install Rust via https://rustup.rs and re-run \`pnpm install\`, OR`,
 			`  - Verify network access to https://api.github.com and https://github.com, OR`,
 			`  - Trigger the prebuild workflow manually for the current submodule SHA:`,
 			`      https://github.com/posit-dev/${PREBUILD_REPO}/actions/workflows/build-ark.yml`,
@@ -773,7 +773,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-	// Fail loudly so npm install fails here rather than letting a later step
+	// Fail loudly so pnpm install fails here rather than letting a later step
 	// produce a confusing "Unable to find R kernel" error at runtime.
 	console.error('Failed to install Ark kernel:');
 	console.error(error?.message ?? error);

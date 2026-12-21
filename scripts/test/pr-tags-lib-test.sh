@@ -124,6 +124,8 @@ assert_eq "non-derivable: .vitest.tsx" "false" \
 	"$(is_derivable_source "src/vs/foo/x.vitest.tsx")"
 assert_eq "non-derivable: package-lock" "false" \
 	"$(is_derivable_source "extensions/positron-assistant/package-lock.json")"
+assert_eq "non-derivable: pnpm-lock" "false" \
+	"$(is_derivable_source "pnpm-lock.yaml")"
 assert_eq "non-derivable: uv.lock" "false" \
 	"$(is_derivable_source "extensions/positron-python/python_files/posit/uv.lock")"
 
@@ -308,6 +310,7 @@ assert_eq "empty patch: NOT tag-change only (conservative)" "false" \
 assert_eq "infra only" "true" "$(is_infra_only "$(printf '.github/workflows/x.yml\ndocs/y.md')")"
 assert_eq "mixed not infra" "false" "$(is_infra_only "$(printf 'docs/y.md\nsrc/vs/z.ts')")"
 assert_eq "empty is not infra" "false" "$(is_infra_only "")"
+assert_eq "lockfiles are infra" "true" "$(is_infra_only "$(printf 'pnpm-lock.yaml\nremote/pnpm-lock.yaml\nai-lib/package-lock.json')")"
 
 # --- exclude_paths ---
 # Removes whole-line-exact entries of the second list from the first, preserving

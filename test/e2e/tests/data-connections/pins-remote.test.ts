@@ -17,7 +17,7 @@ test.use({
 // Connect/Workbench lane tag, so it runs in the default e2e-electron lane where it can be invoked
 // locally against a real server:
 //   CONNECT_SERVER=https://pub.demo.posit.team CONNECT_API_KEY=<key> \
-//     npx playwright test pins-remote --project e2e-electron
+//     pnpm exec playwright test pins-remote --project e2e-electron
 const CONNECT_SERVER = process.env.CONNECT_SERVER;
 const CONNECT_API_KEY = process.env.CONNECT_API_KEY;
 

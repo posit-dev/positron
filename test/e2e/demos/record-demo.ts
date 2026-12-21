@@ -6,10 +6,10 @@
 /**
  * Record a demo and produce a shippable MP4 in one step.
  *
- *   npm run demo:record                               # the only demo in test/e2e/demos/
- *   npm run demo:record -- my-feature                 # test/e2e/demos/my-feature.demo.test.ts
- *   npm run demo:record -- test/e2e/demos/my-feature.demo.test.ts
- *   npm run demo:record -- my-feature --keep-webm     # keep the raw capture
+ *   pnpm run demo:record                          # the only demo in test/e2e/demos/
+ *   pnpm run demo:record my-feature               # test/e2e/demos/my-feature.demo.test.ts
+ *   pnpm run demo:record test/e2e/demos/my-feature.demo.test.ts
+ *   pnpm run demo:record my-feature --keep-webm   # keep the raw capture
  *
  * Demo specs are scratch. You write one to get a video and then delete it, so `test/e2e/demos/`
  * normally holds exactly one and naming it is optional.

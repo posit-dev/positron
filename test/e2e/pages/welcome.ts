@@ -17,6 +17,7 @@ const RECENT_SECTION = '.recently-opened';
 const HEADING_ROLE = 'heading';
 const CATEGORIES_SLIDE = '.gettingStartedSlideCategories';
 const DETAILS_SLIDE = '.gettingStartedSlideDetails';
+const STEP_MEDIA = '.getting-started-media';
 const STARTUP_CHECKBOX = '#showOnStartup';
 const ENVIRONMENT_SETUP = '.positron-welcome-page-environment-setup';
 const ENVIRONMENT_SETUP_SUMMARY = '.positron-welcome-page-environment-setup .environment-health-group-summary';
@@ -48,6 +49,51 @@ export class Welcome {
 	get environmentSetupReadyRow(): Locator { return this.code.driver.currentPage.locator(ENVIRONMENT_SETUP_READY); }
 
 	constructor(private code: Code) { }
+
+	private walkthroughStep(title: string): Locator {
+		return this.code.driver.currentPage.locator(DETAILS_SLIDE).locator('.getting-started-step', { hasText: title });
+	}
+
+	async selectWalkthroughStep(title: string) {
+		await test.step(`Select walkthrough step: ${title}`, async () => {
+			// Keyboard, not a click: a click just after the scroll to the step can land in the content webview.
+			// Retried, because the walkthrough can move focus back to its first step while it loads.
+			await expect(async () => {
+				await this.walkthroughStep(title).focus();
+				await this.code.driver.currentPage.keyboard.press('Enter');
+				await expect(this.walkthroughStep(title)).toHaveAttribute('aria-expanded', 'true', { timeout: 2000 });
+			}).toPass({ timeout: 15000 });
+		});
+	}
+
+	async expectWalkthroughTitleInView(title: string) {
+		await test.step(`Verify walkthrough title is in view: ${title}`, async () => {
+			await expect(this.code.driver.currentPage.locator(DETAILS_SLIDE).getByRole(HEADING_ROLE, { name: title })).toBeInViewport({ ratio: 1 });
+		});
+	}
+
+	async selectNextWalkthroughStepWithArrowKey(currentTitle: string, nextTitle: string) {
+		await test.step(`Press Down on walkthrough step "${currentTitle}" to select "${nextTitle}"`, async () => {
+			// Retried, because the walkthrough can move focus back to its first step while it loads.
+			await expect(async () => {
+				await this.walkthroughStep(currentTitle).focus();
+				await this.code.driver.currentPage.keyboard.press('ArrowDown');
+				await expect(this.walkthroughStep(nextTitle)).toHaveAttribute('aria-expanded', 'true', { timeout: 2000 });
+			}).toPass({ timeout: 15000 });
+		});
+	}
+
+	/**
+	 * Verifies that the content of the selected walkthrough step is on screen:
+	 * its webview is inside the visible area and shows the given text.
+	 */
+	async expectWalkthroughStepContentInView(text: string) {
+		await test.step(`Verify walkthrough step content is in view: ${text}`, async () => {
+			const media = this.code.driver.currentPage.locator(`${DETAILS_SLIDE} ${STEP_MEDIA}`);
+			await expect(media).toBeInViewport({ ratio: 0.9 });
+			await expect(media.frameLocator('iframe').frameLocator('#active-frame').getByText(text)).toBeVisible();
+		});
+	}
 
 	async expectPageToBeVisible() {
 		await test.step('Verify welcome page is visible', async () => {

@@ -326,7 +326,7 @@ export class SqlAnalyzer {
 		// message about a magic number; this one says what to do.
 		if (bytes.length < 1024 && bytes.toString('utf8').startsWith('version https://git-lfs')) {
 			throw new Error(`${path} is a Git LFS pointer rather than the SQL analyzer. Run`
-				+ ' `npm install` at the repository root, or `git lfs pull`, to fetch it.');
+				+ ' `pnpm install` at the repository root, or `git lfs pull`, to fetch it.');
 		}
 		return new SqlAnalyzer(new WebAssembly.Module(bytes), log, limits);
 	}

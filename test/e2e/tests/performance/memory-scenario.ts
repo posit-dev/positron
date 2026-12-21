@@ -36,7 +36,7 @@ const MEASURE_OVERHEAD_MS = 90_000;
 
 /**
  * Snapshots must outlive a single Playwright invocation: three separate
- * `npx playwright test` runs write here and a fourth reads them back.
+ * `pnpm exec playwright test` runs write here and a fourth reads them back.
  *
  * Deliberately NOT under `test-results/`. Playwright's outputDir defaults to
  * `test-results` and is wiped at the start of every run, so launch 1 would

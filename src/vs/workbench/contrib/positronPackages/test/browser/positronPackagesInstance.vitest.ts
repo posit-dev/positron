@@ -173,7 +173,7 @@ describe('PositronPackagesInstance disk-cache integration', () => {
 
 		// The forced Stage 2 refetches every package (not just uncached ones, as
 		// a non-forced refresh of a fresh entry would) and clears the stale flag.
-		expect(getPackageMetadata).toHaveBeenCalledWith(['numpy', 'pandas'], expect.anything());
+		expect(getPackageMetadata).toHaveBeenCalledWith(['numpy', 'pandas'], expect.anything(), { forceRefresh: true });
 		expect(stage2.find(p => p.name === 'numpy')?.outdated).toBe(false);
 	});
 
@@ -188,7 +188,7 @@ describe('PositronPackagesInstance disk-cache integration', () => {
 		expect(stage1.find(p => p.name === 'numpy')?.latestVersion).toBe('2.0.0');
 		expect(stage2.find(p => p.name === 'numpy')?.latestVersion).toBe('2.1.0');
 		// Stale entry forces a refetch for every installed package, not just uncached ones.
-		expect(getPackageMetadata).toHaveBeenCalledWith(['numpy', 'pandas'], expect.anything());
+		expect(getPackageMetadata).toHaveBeenCalledWith(['numpy', 'pandas'], expect.anything(), { forceRefresh: false });
 	});
 
 	it('ignores a cached entry whose installed version no longer matches, and refetches just that package', async () => {
@@ -205,7 +205,7 @@ describe('PositronPackagesInstance disk-cache integration', () => {
 		// The stale-version numpy entry is dropped, not shown.
 		expect(stage1.find(p => p.name === 'numpy')?.latestVersion).toBeUndefined();
 		// Only numpy lacks a fresh hit, so only numpy is refetched despite the entry being fresh.
-		expect(getPackageMetadata).toHaveBeenCalledWith(['numpy'], expect.anything());
+		expect(getPackageMetadata).toHaveBeenCalledWith(['numpy'], expect.anything(), { forceRefresh: false });
 	});
 
 	it('runs a normal Stage 2 on a cold start with no cached entry', async () => {
@@ -752,7 +752,7 @@ describe('PositronPackagesInstance disk-cache integration', () => {
 			await instance.uninstallPackages(['tornado'], CancellationToken.None).catch(() => undefined);
 			await stage2;
 
-			expect(getPackageMetadata).toHaveBeenCalledWith(['numpy'], expect.anything());
+			expect(getPackageMetadata).toHaveBeenCalledWith(['numpy'], expect.anything(), { forceRefresh: false });
 		});
 
 		it('uninstalls a package that the recheck finds also installed in the environment', async () => {
@@ -778,7 +778,7 @@ describe('PositronPackagesInstance disk-cache integration', () => {
 			const fires = waitForEvents(instance.onDidRefreshPackagesInstance, 2);
 			await instance.refreshPackages();
 			await fires;
-			expect(getPackageMetadata).toHaveBeenCalledWith(['numpy'], expect.anything());
+			expect(getPackageMetadata).toHaveBeenCalledWith(['numpy'], expect.anything(), { forceRefresh: false });
 
 			getPackageMetadata.mockClear();
 			await instance.refreshPackages();
@@ -826,7 +826,7 @@ describe('PositronPackagesInstance disk-cache integration', () => {
 			const [stage1] = await fires;
 
 			expect(stage1[0].latestVersion).toBeUndefined();
-			expect(getPackageMetadata).toHaveBeenCalledWith(['tornado'], expect.anything());
+			expect(getPackageMetadata).toHaveBeenCalledWith(['tornado'], expect.anything(), { forceRefresh: false });
 		});
 
 		it('drops a cached entry when the environment version changes under an unchanged bundled version', async () => {
@@ -842,7 +842,7 @@ describe('PositronPackagesInstance disk-cache integration', () => {
 			const [stage1, stage2] = await fires;
 
 			expect(stage1[0].latestVersion).toBeUndefined();
-			expect(getPackageMetadata).toHaveBeenCalledWith(['tornado'], expect.anything());
+			expect(getPackageMetadata).toHaveBeenCalledWith(['tornado'], expect.anything(), { forceRefresh: false });
 			expect(stage2[0].outdated).toBe(false);
 			expect(cache.get(RUNTIME_ID)?.packages.tornado).toMatchObject({ version: '6.5.7', environmentVersion: '6.5.7', outdated: false });
 		});
@@ -865,6 +865,19 @@ describe('PositronPackagesInstance disk-cache integration', () => {
 			await instance.refreshPackages();
 
 			expect(await instance.resolveLatestVersion('numpy', CancellationToken.None)).toBe('2.1.0');
+		});
+
+		it('tells the package manager not to answer from its own cache', async () => {
+			// A fresh, fully-covered entry: only the forced fetch reaches the manager.
+			seed({
+				numpy: { version: '1.26.0', outdated: true, latestVersion: '2.0.0' },
+				pandas: { version: '2.0.0', outdated: false },
+			}, 1 * HOUR_MS);
+			const instance = makeInstance();
+
+			await instance.resolveLatestVersion('numpy', CancellationToken.None);
+
+			expect(getPackageMetadata).toHaveBeenCalledWith(['numpy', 'pandas'], expect.anything(), { forceRefresh: true });
 		});
 
 		it('populates the installed list first when nothing has been refreshed yet', async () => {
@@ -1038,6 +1051,8 @@ describe('PositronPackagesInstance disk-cache integration', () => {
 			});
 			// The caller never has to ask twice: a cold cache is filled here.
 			expect(getVulnerabilities).toHaveBeenCalledTimes(1);
+			// 'fresh' is only true if the runtime did not answer from its own cache.
+			expect(getPackageMetadata).toHaveBeenCalledWith(['numpy', 'pandas'], expect.anything(), { forceRefresh: true });
 		});
 
 		it('re-reads the installed list on every call, so a package installed outside Positron appears', async () => {
