@@ -110,6 +110,16 @@ describe('Console output links', () => {
 		expect(container.querySelector('.output-line-with-links')).toContainElement(screen.getByRole('link'));
 	});
 
+	it('styles a provider link to keep the text color and underline only on hover', async () => {
+		register(alphaProvider());
+		const user = userEvent.setup();
+
+		renderLines('tar_target(alpha)');
+		await user.hover(screen.getByText('tar_target(alpha)'));
+
+		expect(await screen.findByRole('link')).toHaveClass('output-run-hyperlink', 'output-run-hyperlink-subtle');
+	});
+
 	it('asks once per line while its text is unchanged', async () => {
 		const provider = vi.fn(alphaProvider());
 		register(provider);

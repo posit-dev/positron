@@ -131,6 +131,12 @@ export interface ANSIHyperlink {
 	 * Gets the tooltip, shown on hover. Set only for links an extension contributes.
 	 */
 	readonly tooltip?: string;
+
+	/**
+	 * Gets whether the link keeps the color of its text and shows an underline only on hover
+	 * and focus, like the terminal's links. Set only for links an extension contributes.
+	 */
+	readonly keepsTextStyle?: boolean;
 }
 
 /**

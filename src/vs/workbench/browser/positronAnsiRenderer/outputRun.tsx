@@ -222,7 +222,7 @@ export const OutputRun = (props: OutputRunProps) => {
 			<a
 				ref={hyperlinkRef}
 				aria-description={tooltip}
-				className='output-run-hyperlink'
+				className={props.outputRun.hyperlink.keepsTextStyle ? 'output-run-hyperlink output-run-hyperlink-subtle' : 'output-run-hyperlink'}
 				href='#'
 				onClick={hyperlinkClickHandler}
 				onFocus={tooltip ? e => services.hoverService.showDelayedHover({ content: tooltip, target: e.currentTarget }, {}) : undefined}

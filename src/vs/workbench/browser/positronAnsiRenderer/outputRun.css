@@ -1,5 +1,5 @@
 /*---------------------------------------------------------------------------------------------
- *  Copyright (C) 2023-2024 Posit Software, PBC. All rights reserved.
+ *  Copyright (C) 2023-2026 Posit Software, PBC. All rights reserved.
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
@@ -13,6 +13,18 @@ a.output-run-hyperlink {
 	cursor: pointer;
 	text-decoration: underline dotted;
 	color: var(--vscode-textLink-foreground);
+}
+
+/* Links from extensions keep the text's style and show an underline only on hover and focus,
+   like the terminal's links, so that pointing to a line does not change how it looks. */
+a.output-run-hyperlink.output-run-hyperlink-subtle {
+	text-decoration: none;
+	color: inherit;
+}
+
+a.output-run-hyperlink.output-run-hyperlink-subtle:hover,
+a.output-run-hyperlink.output-run-hyperlink-subtle:focus-visible {
+	text-decoration: underline;
 }
 
 .output-run {

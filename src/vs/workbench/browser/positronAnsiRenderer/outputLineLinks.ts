@@ -78,5 +78,6 @@ function toHyperlink(link: IOutputLineLink): ANSIHyperlink {
 		url: link.url,
 		params: link.params ? new Map(link.params) : undefined,
 		tooltip: link.tooltip,
+		keepsTextStyle: true,
 	};
 }

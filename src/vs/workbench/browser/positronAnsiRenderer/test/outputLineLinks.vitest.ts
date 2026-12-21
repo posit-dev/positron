@@ -71,6 +71,13 @@ describe('applyOutputLineLinks', () => {
 		expect(new Set(ids).size).toBe(ids.length);
 	});
 
+	it('marks applied links to keep the text style', () => {
+		const input = line({ id: 'r1', text: 'alpha' });
+		const result = applyOutputLineLinks(input, [link(0, 5)]);
+
+		expect(result.outputRuns[0].hyperlink?.keepsTextStyle).toBe(true);
+	});
+
 	it('carries the tooltip', () => {
 		const input = line({ id: 'r1', text: 'alpha' });
 		const result = applyOutputLineLinks(input, [link(0, 5, { tooltip: 'Go to alpha' })]);
