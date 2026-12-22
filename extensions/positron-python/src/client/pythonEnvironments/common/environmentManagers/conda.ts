@@ -49,6 +49,10 @@ export type CondaInfo = {
     rc_path?: string; // eslint-disable-line camelcase
     sys_rc_path?: string; // eslint-disable-line camelcase
     user_rc_path?: string; // eslint-disable-line camelcase
+    // --- Start Positron ---
+    // Resolved channel URLs, one per platform. Used to look up conda packages.
+    channels?: string[];
+    // --- End Positron ---
 };
 
 type CondaEnvInfo = {

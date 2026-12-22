@@ -87,14 +87,15 @@ export interface IPackageManager {
 
     /**
      * Resolve a candidate name to an installable distribution by exact
-     * (normalized) match, without a fuzzy search. Managers that omit this are
-     * resolved by filtering `searchPackages` results instead.
+     * (normalized) match, without a fuzzy search. The missing-packages check
+     * calls this as the user types, so implementations must be cheap. Throws
+     * when the lookup fails, so callers can tell "absent" from "unknown".
      * @param name Candidate distribution name
      * @param token Optional cancellation token
      * @returns The name to install, or undefined when the repository has no
      *   such project
      */
-    resolvePackageName?(name: string, token?: vscode.CancellationToken): Promise<string | undefined>;
+    resolvePackageName(name: string, token?: vscode.CancellationToken): Promise<string | undefined>;
 
     /**
      * Fetch additional metadata for packages from external sources (e.g., P3M).
