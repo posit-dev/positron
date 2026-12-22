@@ -5,6 +5,7 @@
 
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
+import { transaction } from '../../../../base/common/observable.js';
 import { Codicon } from '../../../../base/common/codicons.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
@@ -324,8 +325,15 @@ export class ConsoleInlineSuggestions extends Disposable {
 			this._editor.hasTextFocus() &&
 			this._editor.getOption(EditorOption.inlineSuggest).enabled &&
 			this._editor.getModel()?.getValueLength() === 0) {
-			// noDelay makes the model fetch again even if it is already active.
-			InlineCompletionsController.get(this._editor)?.model.get()?.trigger(undefined, { noDelay: true });
+			const model = InlineCompletionsController.get(this._editor)?.model.get();
+			if (model) {
+				// Clear the result of any earlier request for the empty input,
+				// which the model would otherwise reuse instead of fetching.
+				transaction(tx => {
+					model.stop('automatic', tx);
+					model.trigger(tx);
+				});
+			}
 		}
 	}
 }

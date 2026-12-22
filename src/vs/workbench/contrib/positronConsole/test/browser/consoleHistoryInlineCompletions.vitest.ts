@@ -11,7 +11,10 @@ import { ICodeEditor } from '../../../../../editor/browser/editorBrowser.js';
 import { Position } from '../../../../../editor/common/core/position.js';
 import { InlineCompletionContext, InlineCompletionTriggerKind } from '../../../../../editor/common/languages.js';
 import { LanguageFeaturesService } from '../../../../../editor/common/services/languageFeaturesService.js';
+import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
+import { constObservable } from '../../../../../base/common/observable.js';
 import { createTextModel } from '../../../../../editor/test/common/testTextModel.js';
+import { InlineCompletionsController } from '../../../../../editor/contrib/inlineCompletions/browser/controller/inlineCompletionsController.js';
 import { MockInlineCompletionsProvider, withAsyncTestCodeEditorAndInlineCompletionsModel } from '../../../../../editor/contrib/inlineCompletions/test/browser/utils.js';
 import { IModelService } from '../../../../../editor/common/services/model.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
@@ -224,6 +227,53 @@ describe('ConsoleInlineSuggestions', () => {
 		await suggestions.findFileStatements('su', 5, CancellationToken.None);
 		const searched = vi.mocked(findFileStatements).mock.lastCall?.[0].map(model => model.uri.toString());
 		expect(searched).toEqual([file.toString(), cell.toString()]);
+	});
+});
+
+describe('ConsoleInlineSuggestions with an inline completions model', () => {
+	it('suggests the next command only once the prompt is idle, even after an earlier request returned nothing', async () => {
+		const fit = { when: Date.now(), input: 'm <- lm(mpg ~ wt, mtcars)', sessionId: 's1', started: 7 };
+		const summary = { when: Date.now(), input: 'summary(mtcars)', sessionId: 's1', started: 7 };
+		const entries = [fit, summary, fit, summary, fit, summary, fit];
+		const provider = new MockInlineCompletionsProvider();
+		return withAsyncTestCodeEditorAndInlineCompletionsModel('', { fakeClock: true, provider }, async ({ editor, model, store, instantiationService }) => {
+			const onDidChangeState = store.add(new Emitter<PositronConsoleState>());
+			let state = PositronConsoleState.Busy;
+			const controller = stubInterface<InlineCompletionsController>({ model: constObservable(model) });
+			store.add(new ConsoleInlineSuggestions(
+				stubInterface<ICodeEditor>({
+					getModel: () => editor.getModel(),
+					getOption: id => editor.getOption(id),
+					getContribution: <T>() => controller as T,
+					contextKeyService: new MockContextKeyService(),
+					onDidFocusEditorText: Event.None,
+					hasTextFocus: () => true,
+				}),
+				stubInterface<IPositronConsoleInstance>({
+					get state() { return state; },
+					onDidChangeState: onDidChangeState.event,
+					runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ languageId: 'r' }),
+					sessionId: 's1',
+				}),
+				() => true,
+				new TestConfigurationService({ console: { suggestNextCommand: true, inlineSuggestionsMaxLines: 5, inlineSuggestionsDelay: 100 } }),
+				stubInterface<IContextKeyService>({ getContextKeyValue: () => undefined }),
+				stubInterface<IEditorService>({ activeTextEditorControl: undefined, editors: [] }),
+				stubInterface<IExecutionHistoryService>({ getInputEntries: () => entries, getSessionStart: () => 7 }),
+				instantiationService.get(ILanguageFeaturesService),
+				stubInterface<IModelService>({ getModels: () => [] }),
+				store.add(new InMemoryStorageService()),
+			));
+			await model.trigger();
+			const busy = getShownSuggestion(model);
+			state = PositronConsoleState.Ready;
+			onDidChangeState.fire(state);
+			await timeout(50);
+			await model.trigger();
+			const early = getShownSuggestion(model);
+			await timeout(1000);
+			expect([busy, early, getShownSuggestion(model)]).toEqual([undefined, undefined, 'summary(mtcars)']);
+		});
 	});
 });
 
