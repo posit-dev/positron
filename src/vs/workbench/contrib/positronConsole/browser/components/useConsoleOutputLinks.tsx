@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 // Other dependencies.
 import { ANSIOutputLine } from '../../../../../base/common/ansiOutput.js';
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
+import { URI } from '../../../../../base/common/uri.js';
 import { useObservedValue } from '../../../../../base/browser/useObservedValue.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { IOutputLineLink } from '../../../../browser/positronAnsiRenderer/outputLineLinks.js';
@@ -60,10 +61,20 @@ function lineText(outputLine: ANSIOutputLine): string {
 }
 
 /**
+ * Converts a URI to a URL string that parses back to the same URI and that a browser can open.
+ * URI.toString() also encodes the delimiters in the query and fragment, such as `=` and `&`,
+ * which a web server then does not see as delimiters.
+ */
+function toOpenableUrl(uri: URI): string {
+	const query = uri.query && `?${encodeURI(uri.query).replace(/#/g, '%23')}`;
+	const fragment = uri.fragment && `#${encodeURI(uri.fragment)}`;
+	return `${uri.with({ query: '', fragment: '' }).toString()}${query}${fragment}`;
+}
+
+/**
  * Converts a provider's link to an output line link. The line and column replace the URI
  * fragment (`#line,col`), which the opener reads as an editor selection for editor targets
- * of any scheme, including remote ones. The URI is fully encoded so that it parses back to
- * the same path.
+ * of any scheme, including remote ones.
  */
 function toOutputLineLink(link: IConsoleLink): IOutputLineLink {
 	const target = link.line === undefined
@@ -72,7 +83,7 @@ function toOutputLineLink(link: IConsoleLink): IOutputLineLink {
 	return {
 		startIndex: link.startIndex,
 		length: link.length,
-		url: target.toString(),
+		url: toOpenableUrl(target),
 		tooltip: link.tooltip,
 	};
 }

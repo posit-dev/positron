@@ -204,6 +204,22 @@ describe('Console output links', () => {
 		expect(openedUri().path).toBe('/p/report%20final.R');
 	});
 
+	// The opener passes a web URL string to the browser as is, so check the string itself.
+	it.each([
+		'https://example.com/search?q=x&page=2',
+		'https://example.com/a%20b?color=%23fff&rate=100%25+1',
+		'https://example.com/a%23b#/route?x=1',
+	])('opens the web target %s unchanged', async url => {
+		register(async () => [{ startIndex: 11, length: 5, target: URI.parse(url) }]);
+		const user = userEvent.setup();
+
+		renderLines('tar_target(alpha)');
+		await user.hover(screen.getByText('tar_target(alpha)'));
+		await user.click(await screen.findByRole('link'));
+
+		expect(ctx.get(IOpenerService).open).toHaveBeenLastCalledWith(url);
+	});
+
 	it('keeps line and column for a remote target', async () => {
 		register(alphaProvider(URI.from({ scheme: 'vscode-remote', authority: 'host', path: '/p/_targets.R' })));
 		const user = userEvent.setup();
