@@ -194,7 +194,7 @@ async function suspendSession(services: ISuspendServices, session: ILanguageRunt
 		if (check.blockers.length) {
 			const { confirmed } = await dialogService.confirm({
 				message: localize('positron.suspend.confirm', "Suspend {0}?", name),
-				detail: localize('positron.suspend.confirmDetail', "These will not be saved:\n{0}", describeBlockers(check.blockers)),
+				detail: describeBlockers(check.blockers),
 				primaryButton: localize('positron.suspend.anyway', "Suspend Anyway"),
 			});
 			if (!confirmed) {

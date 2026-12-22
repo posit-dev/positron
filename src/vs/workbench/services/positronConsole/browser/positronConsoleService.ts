@@ -88,6 +88,11 @@ const TRACE_OUTPUT_MAX_LENGTH = 1000;
 const MAX_PRESERVE_ACTIVE_TAB_EXECUTIONS = 100;
 
 /**
+ * The most unsaved objects to name in the message of a suspended session.
+ */
+const MAX_SKIPPED_NAMES = 5;
+
+/**
  * The prefix for execution IDs affiliated with the Positron Console
  */
 export const POSITRON_CONSOLE_EXEC_PREFIX = 'fragment-';
@@ -3486,7 +3491,16 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 		} else {
 			saved = localize('positronConsole.suspendedSize', "Its data is saved on disk ({0} objects, {1}).", record.objectCount, formatBytes(record.diskBytes));
 		}
-		return `${status} ${saved}`;
+		if (!record?.skipped.length) {
+			return `${status} ${saved}`;
+		}
+
+		const names = record.skipped.slice(0, MAX_SKIPPED_NAMES).map(object => object.name).join(', ');
+		const more = record.skipped.length - MAX_SKIPPED_NAMES;
+		const notSaved = more > 0 ?
+			localize('positronConsole.suspendedNotSavedMore', "Not saved: {0}, and {1} more.", names, more) :
+			localize('positronConsole.suspendedNotSaved', "Not saved: {0}.", names);
+		return `${status} ${saved} ${notSaved}`;
 	}
 
 	/**

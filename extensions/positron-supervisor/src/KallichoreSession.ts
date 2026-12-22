@@ -1029,13 +1029,15 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 
 	/**
 	 * Checks whether the session can be suspended, without suspending it.
+	 * Objects that can't be saved are always reported, whatever the setting,
+	 * so that the user can be told about them.
 	 */
 	async checkSuspend(): Promise<positron.RuntimeSuspendCheck> {
 		try {
 			const response = await this._api.suspendSession(this.metadata.sessionId, {
 				reason: SuspendReason.User,
 				dry_run: true,
-				unserializable: unserializableAction(),
+				unserializable: UnserializableAction.Block,
 			});
 			return response.data as SuspendCheck;
 		} catch (err) {

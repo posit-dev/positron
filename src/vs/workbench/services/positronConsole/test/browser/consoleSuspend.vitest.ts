@@ -33,7 +33,7 @@ describe('Positron - console suspend and resume', () => {
 			onSessionRestoreFailure: Event.None,
 		})
 		.stub(IRuntimeSuspendStoreService, {
-			listSuspendedSessions: async () => suspendRecords as IRuntimeSuspendedSessionInfo[],
+			listSuspendedSessions: async () => suspendRecords.map(record => ({ skipped: [], ...record })) as IRuntimeSuspendedSessionInfo[],
 		})
 		// The console service tracks the console view's visibility.
 		.stub(IViewsService, new TestViewsService())
@@ -129,6 +129,19 @@ describe('Positron - console suspend and resume', () => {
 
 		await vi.waitFor(() => expect(consoleText(consoleInstance))
 			.toContain(`${runtime.runtimeName} was suspended 5 minutes ago. Its data is saved on disk (5 objects, 409MB).`));
+	});
+
+	it.each([
+		{ names: ['conn', 'f'], expected: 'Not saved: conn, f.' },
+		{ names: ['a', 'b', 'c', 'd', 'e', 'f', 'g'], expected: 'Not saved: a, b, c, d, e, and 2 more.' },
+	])('names the objects that were not saved: $names', async ({ names, expected }) => {
+		const { session, consoleInstance } = await startConsoleSession();
+		suspendRecords = [{ sessionId: session.sessionId, skipped: names.map(name => ({ name, type: '', reason: '' })) }];
+
+		await ctx.instantiationService.get(IRuntimeSessionService).suspendSession(session.sessionId, false);
+
+		await vi.waitFor(() => expect(consoleText(consoleInstance))
+			.toContain(`Its data is saved on disk. ${expected}`));
 	});
 
 	it('updates when it was suspended once a minute, until the item is removed', async () => {
