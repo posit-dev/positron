@@ -595,15 +595,20 @@ export class PythonLsp implements vscode.Disposable {
             this._client!.stop();
         });
 
+        let timer: NodeJS.Timeout | undefined;
         const timeout = new Promise<void>((_, reject) => {
-            setTimeout(() => {
+            timer = setTimeout(() => {
                 this._outputChannel.appendLine(`Timed out after 2 seconds waiting for client to stop.`);
                 reject(Error(`Timed out after 2 seconds waiting for client to stop.`));
             }, 2000);
         });
 
         // Don't wait more than a couple of seconds for the client to stop
-        await Promise.race([stopped, timeout]);
+        try {
+            await Promise.race([stopped, timeout]);
+        } finally {
+            clearTimeout(timer);
+        }
     }
 
     /**
