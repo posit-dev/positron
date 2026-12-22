@@ -14,6 +14,7 @@ import { traceWarn } from '../../logging';
 import { IPackageManager, MessageEmitter, PackageSession } from './types';
 import { classifyPackages, KernelPackageEntry } from './bundledPackages';
 import { CondaChannels, condaPackageExists, parseCondaChannels } from './condaPackageLookup';
+import { IMPORT_TO_CONDA_PACKAGE } from '../pythonImportAliases';
 
 /**
  * How long the configured channels stay fresh. Short, because users add a
@@ -70,6 +71,8 @@ function parseCondaSearchResult(jsonString: string): CondaSearchResult {
  * Runs conda commands in the terminal and streams output to the user.
  */
 export class CondaPackageManager implements IPackageManager {
+    readonly importAliases = IMPORT_TO_CONDA_PACKAGE;
+
     /** The configured channels, kept so that package lookups rarely run conda. */
     private _channels?: { value: Promise<CondaChannels>; readAt: number };
 

@@ -15,6 +15,7 @@ import { ITerminalService, ITerminalServiceFactory } from '../../client/common/t
 import { IComponentAdapter, ICondaService } from '../../client/interpreter/contracts';
 import { IServiceContainer } from '../../client/ioc/types';
 import * as logging from '../../client/logging';
+import { listMissingPythonPackages } from '../../client/positron/missingPackages';
 import { resetCondaLookupCacheForTests } from '../../client/positron/packages/condaPackageLookup';
 import { CondaPackageManager } from '../../client/positron/packages/condaPackageManager';
 import { MessageEmitter, PackageSession } from '../../client/positron/packages/types';
@@ -284,6 +285,24 @@ suite('Conda Package Manager', () => {
             fetchStub.callsFake((url: string) => Promise.resolve(url.includes('jupyter_client') ? found : notFound));
 
             assert.strictEqual(await condaPackageManager.resolvePackageName('jupyter-client'), 'jupyter_client');
+        });
+
+        test('offers the Python package when conda uses the import name for something else', async () => {
+            // Every name exists, as `git` and `graphviz` do on conda-forge.
+            fetchStub.resolves(found);
+            const missingSession = {
+                metadata: { sessionId: 'python-1' },
+                callMethod: sinon.stub().resolves(['git', 'graphviz', 'torch', 'cv2']),
+            };
+
+            const missing = await listMissingPythonPackages(missingSession, condaPackageManager, {
+                code: 'import git, graphviz, torch, cv2',
+            });
+
+            assert.deepStrictEqual(
+                missing.map((pkg) => pkg.name),
+                ['gitpython', 'python-graphviz', 'pytorch', 'py-opencv'],
+            );
         });
 
         test('finds the underscore spelling when a private channel cannot be checked', async () => {

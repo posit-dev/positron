@@ -159,7 +159,7 @@ async function resolveInstallName(
     packageManager: IPackageManager,
     token?: vscode.CancellationToken,
 ): Promise<string | undefined> {
-    for (const candidate of candidateDistributions(module)) {
+    for (const candidate of candidateDistributions(module, packageManager)) {
         if (token?.isCancellationRequested) {
             return undefined;
         }
@@ -177,12 +177,18 @@ async function resolveInstallName(
 }
 
 /**
- * Candidate distribution names to try for an import name: the curated alias (if
- * any) first, then the import name itself. The import name is PEP 503
+ * Candidate distribution names to try for an import name. An alias from the
+ * package manager is the only candidate, because the import name can be an
+ * unrelated package there (`graphviz` on conda is the C program). Otherwise, the
+ * curated alias (if any) comes first, then the import name itself. The import name is PEP 503
  * normalized (`flask_cors` -> `flask-cors`) because an exact-name lookup only
  * confirms that a project exists; it does not return the published spelling.
  */
-function candidateDistributions(module: string): string[] {
+function candidateDistributions(module: string, packageManager: IPackageManager): string[] {
+    const managerAlias = packageManager.importAliases?.[module];
+    if (managerAlias) {
+        return [managerAlias];
+    }
     const alias = IMPORT_TO_DISTRIBUTION[module];
     const normalized = canonicalizePyPIName(module);
     return alias ? [alias, normalized] : [normalized];

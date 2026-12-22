@@ -98,6 +98,13 @@ export interface IPackageManager {
     resolvePackageName(name: string, token?: vscode.CancellationToken): Promise<string | undefined>;
 
     /**
+     * Import names whose package has a different name in this manager's
+     * repository than on PyPI. An entry replaces every other candidate name for
+     * that import, including the import name itself.
+     */
+    readonly importAliases?: Readonly<Record<string, string>>;
+
+    /**
      * Fetch additional metadata for packages from external sources (e.g., P3M).
      * This is called separately from getPackages() to allow the UI to display
      * the basic package list quickly while metadata loads in the background.

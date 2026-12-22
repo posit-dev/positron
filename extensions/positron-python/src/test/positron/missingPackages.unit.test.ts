@@ -292,6 +292,22 @@ suite('listMissingPythonPackages', () => {
         expect(resolvePackageName.calledWith('serial')).to.be.false;
     });
 
+    test('uses only the package manager alias when it has one for the import', async () => {
+        const session = makeSession(['cv2', 'lmdb', 'PIL']);
+        // `lmdb` exists, but the manager's alias says that it is a different package.
+        const manager = {
+            ...makeResolvingManager(['py-opencv', 'opencv-python', 'lmdb', 'Pillow']),
+            importAliases: { cv2: 'py-opencv', lmdb: 'python-lmdb' },
+        };
+
+        const result = await listMissingPythonPackages(session, manager, { code: 'import cv2, lmdb, PIL' });
+
+        expect(result).to.deep.equal([
+            { name: 'py-opencv', referencedName: 'cv2' },
+            { name: 'Pillow', referencedName: 'PIL' },
+        ]);
+    });
+
     test('looks up missing imports at the same time, at most five at once, and keeps their order', async () => {
         const modules = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
         let running = 0;
