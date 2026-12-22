@@ -204,7 +204,7 @@ steps 1-2 are done (worktree created, secrets added). The build runs through thi
 
 **How it works, and when it breaks.** `ci-lab-up.sh` chains `initialize.sh` (workspace env + submodule
 checkout) -> `docker compose up -d` -> cold-or-ready detection -> `post-create.sh` if cold (~10 min) ->
-the idempotent `post-start.sh` (display, VNC, postgres), with the reconcile + recompile in between when
+the idempotent `post-start.sh` (license, browsers, display, VNC, postgres), with the reconcile + recompile in between when
 a `<ref>` or `--local` asked for it. When a phase fails, read its log (`/tmp/post-create.log`,
 `/tmp/compile.log`) and the script's `=== ci-lab-up: <phase> ===` echoes, then rerun that phase. Four
 non-obvious things it handles:
