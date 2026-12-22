@@ -10,6 +10,7 @@ import { interfaces } from 'inversify';
 import * as positron from 'positron';
 import * as sinon from 'sinon';
 import * as vscode from 'vscode';
+import { IProcessService, IProcessServiceFactory } from '../../client/common/process/types';
 import { ITerminalService, ITerminalServiceFactory } from '../../client/common/terminal/types';
 import { IComponentAdapter, ICondaService } from '../../client/interpreter/contracts';
 import { IServiceContainer } from '../../client/ioc/types';
@@ -220,6 +221,58 @@ suite('Conda Package Manager', () => {
             const [executable, args] = sendCommandStub.firstCall.args;
             assert.strictEqual(executable, condaFile);
             assert.deepStrictEqual(args, ['update', '--prefix', condaEnvPath, '--all', '-y']);
+        });
+    });
+
+    suite('search', () => {
+        let execStub: sinon.SinonStub;
+
+        setup(() => {
+            execStub = sinon.stub();
+            const processServiceFactory = mock<IProcessServiceFactory>({
+                create: () => Promise.resolve(mock<IProcessService>({ exec: execStub })),
+            });
+            const baseContainer = serviceContainer;
+            serviceContainer = mock<IServiceContainer>({
+                get: <T>(serviceIdentifier: interfaces.ServiceIdentifier<T>) =>
+                    serviceIdentifier === IProcessServiceFactory
+                        ? (processServiceFactory as T)
+                        : baseContainer.get<T>(serviceIdentifier),
+            });
+            condaPackageManager = new CondaPackageManager(pythonPath, messageEmitter, serviceContainer, session);
+        });
+
+        // Old conda-forge builds have no timestamp.
+        const searchOutput = JSON.stringify({
+            numpy: [
+                { version: '1.9.3', build: 'old' },
+                { version: '2.1.0', timestamp: 2000 },
+                { version: '2.0.0', timestamp: 1000 },
+            ],
+        });
+
+        test('searchPackages accepts builds without a timestamp', async () => {
+            execStub.resolves({ stdout: searchOutput });
+
+            const packages = await condaPackageManager.searchPackages('numpy', cancellationToken);
+
+            assert.deepStrictEqual(packages, [{ id: 'numpy', name: 'numpy', displayName: 'numpy', version: '2.1.0' }]);
+        });
+
+        test('searchPackageVersions sorts builds without a timestamp last', async () => {
+            execStub.resolves({ stdout: searchOutput });
+
+            const versions = await condaPackageManager.searchPackageVersions('numpy', cancellationToken);
+
+            assert.deepStrictEqual(versions, ['2.1.0', '2.0.0', '1.9.3']);
+        });
+
+        test('searchPackages returns an empty list for invalid output', async () => {
+            execStub.resolves({ stdout: JSON.stringify({ numpy: [{ version: '1.0', timestamp: 'bad' }] }) });
+
+            const packages = await condaPackageManager.searchPackages('numpy', cancellationToken);
+
+            assert.deepStrictEqual(packages, []);
         });
     });
 
