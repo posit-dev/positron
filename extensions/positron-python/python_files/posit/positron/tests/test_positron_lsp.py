@@ -53,6 +53,7 @@ from positron._vendor.lsprotocol.types import (
     TextDocumentPositionParams,
     WorkspaceClientCapabilities,
 )
+from positron._vendor.pygls.workspace.position_codec import ServerTextPosition
 from positron._vendor.pygls.workspace.text_document import TextDocument
 from positron.help_comm import ShowHelpTopicParams
 from positron.positron_lsp import (
@@ -375,7 +376,7 @@ class TestCompletions:
 
         params = CompletionParams(
             TextDocumentIdentifier(text_document.uri),
-            Position(line, character),
+            text_document.position_to_client_units(ServerTextPosition(line, character)),
         )
         completion_list = _handle_completion(server, params)
         return [] if completion_list is None else list(completion_list.items)
@@ -1341,14 +1342,24 @@ class TestCompletions:
             pytest.param('f"d', None, set(), id="fstring_text"),
             pytest.param('f"{{d', None, set(), id="fstring_escaped_brace"),
             pytest.param('f"{df} d', None, set(), id="fstring_after_field"),
+            pytest.param(
+                'print("\U0001f680"); df.groupby("")', -2, {"alpha", "beta"}, id="after_emoji"
+            ),
+            pytest.param('x = "df.groupby(', None, set(), id="call_text"),
+            pytest.param('x = """\ndf.groupby(', None, set(), id="triple_quoted_call_text"),
         ],
     )
     def test_no_names_in_string(
         self, source: str, character: int | None, expected_labels: set[str], tmp_path: Path
     ) -> None:
-        """Test that names from the namespace aren't offered inside string literals."""
+        """Test that names, parameters, and magics aren't offered inside string literals."""
         namespace = {"df": pd.DataFrame({"alpha": [], "beta": []})}
         server = create_test_server(namespace, root_path=tmp_path)
+        assert server.shell is not None
+        cast("Mock", server.shell.magics_manager.lsmagic).return_value = {
+            "line": {"debug": None},
+            "cell": {"debug": None},
+        }
         text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
         completions = self._completions(server, text_document, character)
         assert {c.label for c in completions} == expected_labels
@@ -1360,6 +1371,9 @@ class TestCompletions:
             pytest.param('f"{d', id="fstring_field"),
             pytest.param('f"{{{d', id="fstring_field_after_escaped_brace"),
             pytest.param('rf"{d', id="raw_fstring_field"),
+            pytest.param(r'rf"\{d', id="fstring_field_after_backslash"),
+            pytest.param(r'rf"\{{{d', id="fstring_field_after_backslash_and_escaped_brace"),
+            pytest.param('x = rf"""\\{{"""\nd', id="after_backslash_and_escaped_brace"),
             pytest.param('f"""\n{d', id="triple_quoted_fstring_field"),
             pytest.param('x = """\n""" + d', id="after_triple_quoted"),
             pytest.param('x = f"""{1:#x}"""\nd', id="after_format_spec_hash"),
@@ -1373,6 +1387,13 @@ class TestCompletions:
         text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
         completions = self._completions(server, text_document)
         assert "df" in {c.label for c in completions}
+
+    def test_names_in_fstring_field_after_emoji(self) -> None:
+        """Test that an emoji, which the client counts as two characters, doesn't shift the cursor."""
+        server = create_test_server({"df": 1})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, 'f"\U0001f680 {d}"')
+        completions = self._completions(server, text_document, -2)
+        assert {c.label for c in completions} == {"df"}
 
     @pytest.mark.parametrize(
         ("source", "label", "expected_insert_text"),

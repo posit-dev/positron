@@ -136,8 +136,10 @@ _RE_STRING_LITERAL = re.compile(r'(["\'])([^"\']*)?$')
 
 Groups: (1) quote char, (2) optional string content"""
 
-_RE_STRING_SCAN = re.compile(r"\\.|[\"'#{}\n]", re.DOTALL)
-"""Characters that can change whether the text after them is code or string content"""
+_RE_STRING_SCAN = re.compile(r"\\[^{}]|[\"'#{}\n]")
+"""Characters that can change whether the text after them is code or string content
+
+A backslash escapes the next character, except for braces: `rf"\\{x}"` has a replacement field."""
 
 _RE_FORMAT_STRING_PREFIX = re.compile(r"(?<!\w)(?:[ft]r?|r[ft])$", re.IGNORECASE)
 """Prefix before the opening quote of an f-string or t-string"""
@@ -877,11 +879,17 @@ def _handle_completion(
     server._magic_completions.clear()  # noqa: SLF001
 
     # Get text before cursor for context
-    text_before_cursor = line[: params.position.character]
-    text_after_cursor = line[params.position.character :]
+    # The client counts some characters, like emoji, as more than one unit
+    character = document.position_from_client_units(params.position).character
+    text_before_cursor = line[:character]
+    text_after_cursor = line[character:]
+
+    # Scan from the start of the document, since a string may have opened on an earlier line
+    source_before_cursor = "".join(document.lines[: params.position.line]) + text_before_cursor
+    in_string_content = _is_in_string_content(source_before_cursor)
 
     # Check for parameter completion first (e.g., inside a function call like "f(")
-    if "(" in text_before_cursor:
+    if "(" in text_before_cursor and not in_string_content:
         param_items, inside_function_call = _get_parameter_completions(server, text_before_cursor)
         if param_items:
             items.extend(param_items)
@@ -942,10 +950,7 @@ def _handle_completion(
             _set_completion_priority(path_items)
             return types.CompletionList(is_incomplete=False, items=path_items)
 
-    # Names aren't useful in string content. Scan from the start of the document, since the
-    # string may have opened on an earlier line.
-    source_before_cursor = "".join(document.lines[: params.position.line]) + text_before_cursor
-    if not subscript_match and not _is_in_string_content(source_before_cursor):
+    if not subscript_match and not in_string_content:
         if "." in text_before_cursor and "(" not in text_before_cursor.split(".")[-1]:
             # Attribute completion (only if not inside a function call)
             items.extend(_get_attribute_completions(server, text_before_cursor))
@@ -968,7 +973,7 @@ def _handle_completion(
     is_completing_attribute = "." in trimmed_line
     has_whitespace = " " in trimmed_line
     has_string = '"' in trimmed_line or "'" in trimmed_line
-    if not (is_completing_attribute or has_whitespace or has_string):
+    if not (in_string_content or is_completing_attribute or has_whitespace or has_string):
         items.extend(_get_magic_completions(server, text_before_cursor))
 
     if items:
