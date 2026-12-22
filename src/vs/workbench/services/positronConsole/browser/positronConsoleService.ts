@@ -1640,6 +1640,9 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	private _findWidget: IConsoleFindWidget | undefined;
 	private _findRefreshTimeout: ReturnType<typeof setTimeout> | undefined;
 
+	/** Updates the time shown in the suspended message. */
+	private readonly _suspendedMessageTimer = this._register(new MutableDisposable());
+
 	/**
 	 * The onDidChangeState event emitter.
 	 */
@@ -3427,22 +3430,37 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	 */
 	private async showSuspended(session: ILanguageRuntimeSession) {
 		this.clearStartingItem();
+		// Reuse the ID so that updates to the message keep the focus and state of the actions.
+		const id = generateUuid();
 		const show = (message: string) => {
-			const item = new RuntimeItemSuspend(generateUuid(), message, session.sessionId, [
+			const item = new RuntimeItemSuspend(id, message, session.sessionId, [
 				{ label: localize('positronConsole.resume', "Resume"), commandId: RESUME_SESSION_COMMAND_ID },
 				{ label: localize('positronConsole.deleteSuspended', "Delete"), commandId: DELETE_SESSION_COMMAND_ID, destructive: true }
 			]);
 			this.setSuspendItem(item);
 			return item;
 		};
-		const item = show(this.suspendedMessage());
+		let message = this.suspendedMessage();
+		let item = show(message);
 
 		// Add when it was suspended and the size of its saved state once the store reports them.
 		const records = await this._suspendStoreService.listSuspendedSessions().catch(() => []);
 		const record = records.find(r => r.sessionId === session.sessionId);
-		if (record && this._runtimeItems.includes(item)) {
-			show(this.suspendedMessage(record));
+		if (!record) {
+			return;
 		}
+		const update = () => {
+			if (!this._runtimeItems.includes(item)) {
+				return;
+			}
+			const newMessage = this.suspendedMessage(record);
+			if (newMessage !== message) {
+				message = newMessage;
+				item = show(message);
+			}
+			this._suspendedMessageTimer.value = disposableTimeout(update, 60 * 1000);
+		};
+		update();
 	}
 
 	/** The message shown while the session is suspended. */

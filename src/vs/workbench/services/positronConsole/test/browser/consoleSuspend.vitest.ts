@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { timeout } from '../../../../../base/common/async.js';
 import { Event } from '../../../../../base/common/event.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
@@ -128,6 +129,44 @@ describe('Positron - console suspend and resume', () => {
 
 		await vi.waitFor(() => expect(consoleText(consoleInstance))
 			.toContain(`${runtime.runtimeName} was suspended 5 minutes ago. Its data is saved on disk (5 objects, 409MB).`));
+	});
+
+	it('updates when it was suspended once a minute, until the item is removed', async () => {
+		const { session, consoleInstance } = await startConsoleSession();
+		// Let the test session finish starting, which it does on a timer.
+		await timeout(0);
+		vi.useFakeTimers();
+		try {
+			suspendRecords = [{ sessionId: session.sessionId, suspendedAt: new Date().toISOString() }];
+			const shown = () => consoleInstance.runtimeItems
+				.filter(item => item instanceof RuntimeItemSuspend)
+				.map(item => ({ id: item.id, text: item.outputLines[0].outputRuns[0].text }));
+
+			session.setRuntimeState(RuntimeState.Suspending);
+			session.setRuntimeState(RuntimeState.Suspended);
+			await vi.advanceTimersByTimeAsync(0);
+			const atOnce = shown();
+			await vi.advanceTimersByTimeAsync(59 * 1000);
+			const beforeOneMinute = shown();
+			await vi.advanceTimersByTimeAsync(1000);
+			const afterOneMinute = shown();
+			await vi.advanceTimersByTimeAsync(60 * 1000);
+			const afterTwoMinutes = shown();
+			session.setRuntimeState(RuntimeState.Idle);
+			await vi.advanceTimersByTimeAsync(60 * 1000);
+
+			const { id } = atOnce[0];
+			const message = (when: string) => [{ id, text: `${runtime.runtimeName} was suspended ${when}. Its data is saved on disk.` }];
+			expect({ atOnce, beforeOneMinute, afterOneMinute, afterTwoMinutes, afterRemoval: shown() }).toEqual({
+				atOnce: message('just now'),
+				beforeOneMinute: message('just now'),
+				afterOneMinute: message('1 minute ago'),
+				afterTwoMinutes: message('2 minutes ago'),
+				afterRemoval: [],
+			});
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('removes the suspend item when a suspend is cancelled', async () => {
