@@ -156,6 +156,16 @@ describe('findNextInput', () => {
 		]).toEqual(['fit()', 'summary(df)']);
 	});
 
+	test('matches the most recent inputs in sequence when another session runs inputs between them', () => {
+		const loops = ['load()', 'plot(df)', 'fit()', 'clean()', 'plot(df)', 'summary(df)'];
+		const interleave = (entries: IInputHistoryEntry[]) => entries.flatMap(e => [e, { input: 'other()', when: e.when + 1, sessionId: 'other' }]);
+		const history = [...loops, ...loops, ...loops];
+		expect([
+			findNextInput(interleave(runs(...history, 'load()', 'plot(df)')), NOW, 3, 's'),
+			findNextInput(interleave(runs(...history, 'clean()', 'plot(df)')), NOW, 3, 's'),
+		]).toEqual(['fit()', 'summary(df)']);
+	});
+
 	test('falls back to the last input when the most recent inputs have not run in sequence', () => {
 		const entries = runs('a()', 'plot(df)', 'fit()', 'b()', 'plot(df)', 'fit()', 'c()', 'plot(df)', 'fit()', 'd()', 'plot(df)');
 		expect(findNextInput(entries, NOW, 3, 's')).toBe('fit()');

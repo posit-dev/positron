@@ -110,31 +110,41 @@ function findSpentInputs(entries: readonly IInputHistoryEntry[], current: string
 }
 
 /**
- * Tells whether one run follows another closely enough for the second to count
- * as following the first: in the same session process and within the follow
- * window.
+ * Tells whether one run of a session process follows another closely enough
+ * for the second to count as following the first.
  */
 function follows(run: IInputHistoryEntry, next: IInputHistoryEntry) {
-	return processOf(run) === processOf(next) && next.when - run.when <= FOLLOW_WINDOW_MS;
+	return next.when - run.when <= FOLLOW_WINDOW_MS;
 }
 
 /**
- * Collapses reruns, so rerunning an input counts as running it once.
+ * Groups runs by the session process that ran them, so runs in other
+ * processes do not come between them, and collapses reruns, so rerunning an
+ * input counts as running it once.
  *
- * @returns The entries, without those that the same input followed.
+ * @param entries The runs, oldest first.
+ * @returns The runs of each process, oldest first, by process key.
  */
-function collapseReruns(entries: readonly IInputHistoryEntry[]) {
-	return entries.filter((entry, i) => {
-		const next = entries[i + 1];
-		return !next || next.input.trimEnd() !== entry.input.trimEnd() || !follows(entry, next);
-	});
+function runsByProcess(entries: readonly IInputHistoryEntry[]) {
+	const processes = new Map<string | undefined, IInputHistoryEntry[]>();
+	for (const entry of entries) {
+		const runs = processes.get(processOf(entry)) ?? [];
+		const previous = runs.at(-1);
+		if (previous && previous.input.trimEnd() === entry.input.trimEnd() && follows(previous, entry)) {
+			runs[runs.length - 1] = entry;
+		} else {
+			runs.push(entry);
+		}
+		processes.set(processOf(entry), runs);
+	}
+	return processes;
 }
 
 /**
  * Scores the inputs that followed earlier runs of a session process's most
- * recent inputs in sequence. Reruns must already be collapsed.
+ * recent inputs in sequence.
  *
- * @param runs The runs, oldest first, with reruns collapsed.
+ * @param processes The runs of each process, as `runsByProcess` returns them.
  * @param now The current time, in milliseconds since the Epoch.
  * @param length The number of most recent inputs to match.
  * @param current The key of the process whose most recent inputs to match.
@@ -143,34 +153,38 @@ function collapseReruns(entries: readonly IInputHistoryEntry[]) {
  * sequence. No scores when the process has run fewer inputs or its most recent
  * inputs do not follow one another.
  */
-function scoreNextInputs(runs: readonly IInputHistoryEntry[], now: number, length: number, current: string | undefined) {
+function scoreNextInputs(processes: ReadonlyMap<string | undefined, readonly IInputHistoryEntry[]>, now: number, length: number, current: string | undefined) {
 	const scores = new Map<string, { weight: number; count: number }>();
 	let total = 0;
-	const recent = current === undefined ? [] : runs.filter(run => processOf(run) === current).slice(-length);
-	const last = current === undefined ? -1 : runs.findLastIndex(run => processOf(run) === current);
-	// Whether the `length` runs ending at index `end` match the most recent
-	// ones and each follows the one before it.
-	const matches = (end: number) => {
-		for (let j = 0; j < length; j++) {
-			if (runs[end - j].input.trimEnd() !== recent[length - 1 - j].input.trimEnd() || (j > 0 && !follows(runs[end - j], runs[end - j + 1]))) {
-				return false;
-			}
-		}
-		return true;
-	};
+	const recent = current === undefined ? [] : processes.get(current)?.slice(-length) ?? [];
 	if (recent.length < length || recent.some((run, j) => j > 0 && !follows(recent[j - 1], run))) {
 		return { scores, total };
 	}
-	for (let i = length - 1; i < runs.length - 1; i++) {
-		if (i === last || !matches(i)) {
-			continue;
-		}
-		const weight = recency(runs[i], now);
-		total += weight;
-		if (follows(runs[i], runs[i + 1])) {
-			const input = runs[i + 1].input.trimEnd();
-			const score = scores.get(input) ?? { weight: 0, count: 0 };
-			scores.set(input, { weight: score.weight + weight, count: score.count + 1 });
+	for (const [process, runs] of processes) {
+		// Whether the `length` runs ending at index `end` match the most
+		// recent ones and each follows the one before it.
+		const matches = (end: number) => {
+			for (let j = 0; j < length; j++) {
+				if (runs[end - j].input.trimEnd() !== recent[length - 1 - j].input.trimEnd() || (j > 0 && !follows(runs[end - j], runs[end - j + 1]))) {
+					return false;
+				}
+			}
+			return true;
+		};
+		// The current process's latest run is the one being matched.
+		const end = process === current ? runs.length - 1 : runs.length;
+		for (let i = length - 1; i < end; i++) {
+			if (!matches(i)) {
+				continue;
+			}
+			const weight = recency(runs[i], now);
+			total += weight;
+			const next = runs[i + 1];
+			if (next && follows(runs[i], next)) {
+				const input = next.input.trimEnd();
+				const score = scores.get(input) ?? { weight: 0, count: 0 };
+				scores.set(input, { weight: score.weight + weight, count: score.count + 1 });
+			}
 		}
 	}
 	return { scores, total };
@@ -208,7 +222,7 @@ export function findHistorySuggestions(entries: readonly IInputHistoryEntry[], p
 	}
 
 	const current = processKey(sessionId, started);
-	const next = scoreNextInputs(collapseReruns(succeeded), now, 1, current).scores;
+	const next = scoreNextInputs(runsByProcess(succeeded), now, 1, current).scores;
 	const spent = findSpentInputs(succeeded, current);
 	return [...scores]
 		.map(([input, { frecency, inSession }], order) => ({ input, order, inSession, spent: spent.has(input), score: frecency + FOLLOW_WEIGHT * (next.get(input)?.weight ?? 0) }))
@@ -241,7 +255,7 @@ export function findNextInput(entries: readonly IInputHistoryEntry[], now: numbe
 		return undefined;
 	}
 	const succeeded = entries.filter(entry => !entry.failed);
-	const runs = collapseReruns(succeeded);
+	const runs = runsByProcess(succeeded);
 	for (let length = NEXT_INPUT_MAXIMUM_SEQUENCE; length > 0; length--) {
 		const { scores, total } = scoreNextInputs(runs, now, length, current);
 		for (const [input, score] of scores) {
