@@ -13,10 +13,19 @@ import { IEditorPropertiesChangeData, ITextEditorAddData, MainContext, MainThrea
 import * as extHostProtocol from './extHost.positron.protocol.js';
 import { ExtHostConsole } from './extHostConsole.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
-import { dispose } from '../../../../base/common/lifecycle.js';
+import { dispose, toDisposable } from '../../../../base/common/lifecycle.js';
 import { ExtHostDocumentsAndEditors } from '../extHostDocumentsAndEditors.js';
 import { ExtHostTextEditor } from '../extHostTextEditor.js';
 import * as typeConverters from '../extHostTypeConverters.js';
+import { CancellationToken } from '../../../../base/common/cancellation.js';
+
+/**
+ * Whether a link from a console link provider has a URI target and numeric offsets. Ranges
+ * are clamped to the line on the main thread.
+ */
+function isValidConsoleLink(link: positron.ConsoleLink | undefined): link is positron.ConsoleLink {
+	return !!link && URI.isUri(link.target) && Number.isFinite(link.startIndex) && Number.isFinite(link.length);
+}
 
 export class ExtHostConsoleService implements extHostProtocol.ExtHostConsoleServiceShape {
 
@@ -40,6 +49,13 @@ export class ExtHostConsoleService implements extHostProtocol.ExtHostConsoleServ
 	 * `positron.window.activeConsoleEditor` (posit-dev/positron#780).
 	 */
 	private readonly _consoleEditorsBySessionId = new Map<string, ExtHostTextEditor>();
+
+	/**
+	 * Console link providers, keyed by the handle the main thread knows them by.
+	 */
+	private readonly _consoleLinkProviders = new Map<number, { readonly extensionId: string; readonly provider: positron.ConsoleLinkProvider }>();
+
+	private _nextConsoleLinkProviderHandle = 0;
 
 	private readonly _onDidChangeConsoleWidth = new Emitter<number>();
 
@@ -183,7 +199,55 @@ export class ExtHostConsoleService implements extHostProtocol.ExtHostConsoleServ
 		return extHostConsole.getConsole();
 	}
 
+	/**
+	 * Registers a provider of links in console output for a runtime language.
+	 *
+	 * @param extensionId The id of the extension that registers the provider, for logging.
+	 * @param languageId The runtime language id.
+	 * @param provider The provider.
+	 * @returns A disposable that unregisters the provider.
+	 */
+	registerConsoleLinkProvider(extensionId: string, languageId: string, provider: positron.ConsoleLinkProvider): vscode.Disposable {
+		const handle = this._nextConsoleLinkProviderHandle++;
+		this._consoleLinkProviders.set(handle, { extensionId, provider });
+		this._proxy.$registerConsoleLinkProvider(handle, languageId);
+		return toDisposable(() => {
+			if (this._consoleLinkProviders.delete(handle)) {
+				this._proxy.$unregisterConsoleLinkProvider(handle);
+			}
+		});
+	}
+
 	// --- from main thread
+
+	// Asks a console link provider for the links in a line of console output.
+	async $provideConsoleLinks(handle: number, context: extHostProtocol.ConsoleLinkContextDto, token: CancellationToken): Promise<extHostProtocol.ConsoleLinkDto[]> {
+		const entry = this._consoleLinkProviders.get(handle);
+		if (!entry) {
+			return [];
+		}
+
+		let links: positron.ConsoleLink[] | null | undefined;
+		try {
+			links = await entry.provider.provideConsoleLinks(context, token);
+		} catch (error) {
+			this._logService.error(`Console link provider from '${entry.extensionId}' failed`, error);
+			return [];
+		}
+
+		const valid = (links ?? []).filter(isValidConsoleLink);
+		if (valid.length < (links?.length ?? 0)) {
+			this._logService.warn(`Console link provider from '${entry.extensionId}' returned ${(links?.length ?? 0) - valid.length} invalid link(s); they were dropped`);
+		}
+		return valid.map(link => ({
+			startIndex: link.startIndex,
+			length: link.length,
+			target: URI.from(link.target),
+			line: link.line,
+			column: link.column,
+			tooltip: link.tooltip,
+		}));
+	}
 
 	// Called when the console width changes; fires the onDidChangeConsoleWidth event to any
 	// extensions that are listening.

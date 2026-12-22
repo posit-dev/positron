@@ -6,10 +6,16 @@
 // Other dependencies.
 import { ANSIOutputLine } from '../../../../../base/common/ansiOutput.js';
 import { OutputLines } from '../../../../browser/positronAnsiRenderer/outputLines.js';
+import { ConsoleLinkSource, useConsoleOutputLinks } from './useConsoleOutputLinks.js';
 
 // ConsoleOutputLinesProps interface.
 export interface ConsoleOutputLinesProps {
 	readonly outputLines: readonly ANSIOutputLine[];
+
+	/**
+	 * The session that wrote the lines. When set, extensions can contribute links to them.
+	 */
+	readonly linkSource?: ConsoleLinkSource;
 }
 
 /**
@@ -20,6 +26,8 @@ export interface ConsoleOutputLinesProps {
  * @returns The rendered component.
  */
 export const ConsoleOutputLines = (props: ConsoleOutputLinesProps) => {
+	const { linksByLineId, onMouseOverLine, onMouseLeaveLine } = useConsoleOutputLinks(props.outputLines, props.linkSource);
+
 	// Render.
-	return <OutputLines {...props} />;
+	return <OutputLines linksByLineId={linksByLineId} outputLines={props.outputLines} onMouseLeaveLine={onMouseLeaveLine} onMouseOverLine={onMouseOverLine} />;
 };

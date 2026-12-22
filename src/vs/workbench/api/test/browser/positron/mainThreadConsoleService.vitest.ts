@@ -8,7 +8,9 @@ import { IRuntimeSessionMetadata } from '../../../../services/runtimeSession/com
 import { TestPositronConsoleInstance, TestPositronConsoleService } from '../../../../services/positronConsole/test/browser/testPositronConsoleService.js';
 import { IExtHostContext } from '../../../../services/extensions/common/extHostCustomers.js';
 import { ProxyIdentifier } from '../../../../services/extensions/common/proxyIdentifier.js';
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { Event } from '../../../../../base/common/event.js';
+import { URI } from '../../../../../base/common/uri.js';
 import { ICodeEditorService } from '../../../../../editor/browser/services/codeEditorService.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ensureNoLeakedDisposables } from '../../../../../test/vitest/vitestUtils.js';
@@ -328,5 +330,58 @@ describe('MainThreadConsoleService (console editors)', () => {
 			{ kind: 'activeConsole', sessionId: 'session-a' },
 			{ kind: 'activeConsole', sessionId: 'session-b' },
 		]);
+	});
+});
+
+describe('MainThreadConsoleService (console link providers)', () => {
+
+	const disposables = ensureNoLeakedDisposables();
+
+	const context = { sessionId: 's1', languageId: 'r', line: 'tar_target(alpha)' };
+
+	function setup() {
+		const $provideConsoleLinks = vi.fn().mockResolvedValue([
+			{ startIndex: 11, length: 5, target: URI.file('/p/_targets.R').toJSON(), line: 12 },
+		]);
+		const proxy = stubInterface<ExtHostConsoleServiceShape>({ $provideConsoleLinks });
+		const consoleService = disposables.add(new TestPositronConsoleService());
+		const codeEditorService = stubInterface<ICodeEditorService>({
+			onCodeEditorAdd: Event.None,
+			onCodeEditorRemove: Event.None,
+			listCodeEditors: () => [],
+		});
+		const mainThread = disposables.add(new MainThreadConsoleService(SingleProxyRPCProtocol(proxy), consoleService, codeEditorService));
+		return { mainThread, registry: consoleService.consoleLinkProviders, $provideConsoleLinks };
+	}
+
+	it('registers with the console service and revives URIs', async () => {
+		const { mainThread, registry, $provideConsoleLinks } = setup();
+
+		mainThread.$registerConsoleLinkProvider(7, 'r');
+		const links = await registry.resolve(context, CancellationToken.None);
+
+		expect($provideConsoleLinks).toHaveBeenCalledWith(7, context, CancellationToken.None);
+		expect(links[0].target).toBeInstanceOf(URI);
+		expect(links[0].target.toString()).toBe('file:///p/_targets.R');
+	});
+
+	it('unregister removes the provider', () => {
+		const { mainThread, registry } = setup();
+
+		mainThread.$registerConsoleLinkProvider(7, 'r');
+		mainThread.$unregisterConsoleLinkProvider(7);
+
+		expect(registry.hasProvider('r')).toBe(false);
+	});
+
+	it('dispose removes all providers', () => {
+		const { mainThread, registry } = setup();
+
+		mainThread.$registerConsoleLinkProvider(7, 'r');
+		mainThread.$registerConsoleLinkProvider(8, 'python');
+		mainThread.dispose();
+
+		expect(registry.hasProvider('r')).toBe(false);
+		expect(registry.hasProvider('python')).toBe(false);
 	});
 });

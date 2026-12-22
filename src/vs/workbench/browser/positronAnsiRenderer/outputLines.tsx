@@ -9,10 +9,27 @@ import './outputLines.css';
 // Other dependencies.
 import { OutputLine } from './outputLine.js';
 import { ANSIOutputLine } from '../../../base/common/ansiOutput.js';
+import { applyOutputLineLinks, IOutputLineLink } from './outputLineLinks.js';
 
 // OutputLinesProps interface.
 export interface OutputLinesProps {
 	readonly outputLines: readonly ANSIOutputLine[];
+
+	/**
+	 * Links to apply to the lines, keyed by line id. The Console passes links that extensions
+	 * provide; other users of this component pass nothing.
+	 */
+	readonly linksByLineId?: ReadonlyMap<string, readonly IOutputLineLink[]>;
+
+	/**
+	 * Called when the mouse enters a line or moves over it. The Console uses it to ask extensions for links.
+	 */
+	readonly onMouseOverLine?: (outputLine: ANSIOutputLine) => void;
+
+	/**
+	 * Called when the mouse leaves a line.
+	 */
+	readonly onMouseLeaveLine?: (outputLine: ANSIOutputLine) => void;
 }
 
 /**
@@ -24,9 +41,18 @@ export const OutputLines = (props: OutputLinesProps) => {
 	// Render.
 	return (
 		<>
-			{props.outputLines.map(outputLine =>
-				<OutputLine key={outputLine.id} outputLine={outputLine} />
-			)}
+			{props.outputLines.map(outputLine => {
+				const links = props.linksByLineId?.get(outputLine.id);
+				return (
+					<OutputLine
+						key={outputLine.id}
+						linkedRuns={links ? applyOutputLineLinks(outputLine, links) : undefined}
+						outputLine={outputLine}
+						onMouseLeave={props.onMouseLeaveLine && (() => props.onMouseLeaveLine?.(outputLine))}
+						onMouseOverLine={props.onMouseOverLine && (() => props.onMouseOverLine?.(outputLine))}
+					/>
+				);
+			})}
 		</>
 	);
 };

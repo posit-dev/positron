@@ -8,11 +8,17 @@ import './activityOutputStream.css';
 
 // Other dependencies.
 import { ConsoleOutputLines } from './consoleOutputLines.js';
+import { ConsoleLinkSource } from './useConsoleOutputLinks.js';
 import { ActivityItemStream } from '../../../../services/positronConsole/browser/classes/activityItemStream.js';
 
 // ActivityOutputStreamProps interface.
 export interface ActivityOutputStreamProps {
 	activityItemStream: ActivityItemStream;
+
+	/**
+	 * The session that wrote the output, so extensions can contribute links to it.
+	 */
+	linkSource?: ConsoleLinkSource;
 }
 
 /**
@@ -30,6 +36,6 @@ export const ActivityOutputStream = (props: ActivityOutputStreamProps) => {
 
 	// Render.
 	return (
-		<ConsoleOutputLines outputLines={outputLines} />
+		<ConsoleOutputLines linkSource={props.linkSource} outputLines={outputLines} />
 	);
 };
