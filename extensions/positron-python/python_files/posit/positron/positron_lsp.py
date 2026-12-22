@@ -136,6 +136,12 @@ _RE_STRING_LITERAL = re.compile(r'(["\'])([^"\']*)?$')
 
 Groups: (1) quote char, (2) optional string content"""
 
+_RE_STRING_SCAN = re.compile(r"\\.|[\"'#{}\n]", re.DOTALL)
+"""Characters that can change whether the text after them is code or string content"""
+
+_RE_FORMAT_STRING_PREFIX = re.compile(r"(?<!\w)(?:[ft]r?|r[ft])$", re.IGNORECASE)
+"""Prefix before the opening quote of an f-string or t-string"""
+
 _RE_KWARG_TRAILING = re.compile(r"(\w+)\s*=\s*$")
 """Keyword argument `name=` at end with no value started
 
@@ -936,7 +942,10 @@ def _handle_completion(
             _set_completion_priority(path_items)
             return types.CompletionList(is_incomplete=False, items=path_items)
 
-    if not subscript_match:
+    # Names aren't useful in string content. Scan from the start of the document, since the
+    # string may have opened on an earlier line.
+    source_before_cursor = "".join(document.lines[: params.position.line]) + text_before_cursor
+    if not subscript_match and not _is_in_string_content(source_before_cursor):
         if "." in text_before_cursor and "(" not in text_before_cursor.split(".")[-1]:
             # Attribute completion (only if not inside a function call)
             items.extend(_get_attribute_completions(server, text_before_cursor))
@@ -1631,18 +1640,86 @@ def _count_arg_commas(args_text: str) -> int:
     return count
 
 
+class _OpenString(NamedTuple):
+    """String literal that is still open at some point in the source."""
+
+    quote: str  # full opening quote, e.g. `'` or `'''`
+    is_format: bool  # f-string or t-string, which can hold code in braces
+
+
+_OPEN_BRACE = "{"
+"""Marks an unclosed brace in code, including an f-string replacement field"""
+
+_OpenContext = _OpenString | str
+
+
+def _scan_string_char(text: str, pos: int, string: _OpenString, stack: list[_OpenContext]) -> int:
+    """Handle a delimiter at `pos` in string content. Returns the next position to scan."""
+    if text.startswith(string.quote, pos):
+        stack.pop()
+        return pos + len(string.quote)
+    if string.is_format and text[pos] == _OPEN_BRACE:
+        if text.startswith("{{", pos):
+            return pos + 2
+        stack.append(_OPEN_BRACE)
+    return pos + 1
+
+
+def _scan_code_char(text: str, pos: int, stack: list[_OpenContext]) -> int:
+    """Handle a delimiter at `pos` in code. Returns the next position to scan."""
+    char = text[pos]
+    if char in "\"'":
+        quote = char * 3 if text.startswith(char * 3, pos) else char
+        is_format = _RE_FORMAT_STRING_PREFIX.search(text[max(0, pos - 3) : pos]) is not None
+        stack.append(_OpenString(quote, is_format))
+        return pos + len(quote)
+    # In a replacement field, `#` can be part of the format spec, like `f"{x:#x}"`
+    if char == "#" and not any(isinstance(context, _OpenString) for context in stack):
+        line_end = text.find("\n", pos)
+        return len(text) if line_end < 0 else line_end
+    if char == _OPEN_BRACE:
+        stack.append(_OPEN_BRACE)
+    elif char == "}" and stack:
+        stack.pop()
+    return pos + 1
+
+
+def _close_single_line_strings(stack: list[_OpenContext]) -> None:
+    """Drop unterminated single-line strings at a newline, so they don't affect later lines."""
+    for i, context in enumerate(stack):
+        if isinstance(context, _OpenString) and len(context.quote) == 1:
+            del stack[i:]
+            return
+
+
+def _open_contexts(text: str) -> list[_OpenContext]:
+    """Return the strings and braces still open at the end of `text`, outermost first."""
+    stack: list[_OpenContext] = []
+    pos = 0
+    while match := _RE_STRING_SCAN.search(text, pos):
+        pos = match.start()
+        context = stack[-1] if stack else None
+        if text[pos] == "\\":
+            pos = match.end()
+        elif text[pos] == "\n":
+            _close_single_line_strings(stack)
+            pos += 1
+        elif isinstance(context, _OpenString):
+            pos = _scan_string_char(text, pos, context, stack)
+        else:
+            pos = _scan_code_char(text, pos, stack)
+    return stack
+
+
 def _is_inside_string(text: str) -> bool:
-    """Check if cursor is inside an unclosed string literal."""
-    in_string = False
-    string_char = ""
-    for c in text:
-        if in_string:
-            if c == string_char:
-                in_string = False
-        elif c in "\"'":
-            in_string = True
-            string_char = c
-    return in_string
+    """Check if cursor is anywhere inside an unclosed string literal."""
+    return any(isinstance(context, _OpenString) for context in _open_contexts(text))
+
+
+def _is_in_string_content(text: str) -> bool:
+    """Check if cursor is in the text of a string literal, not in an f-string replacement field."""
+    contexts = _open_contexts(text)
+    return bool(contexts) and isinstance(contexts[-1], _OpenString)
 
 
 def _is_series_like(obj: Any) -> bool:

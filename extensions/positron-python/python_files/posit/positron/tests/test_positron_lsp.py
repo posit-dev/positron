@@ -1329,6 +1329,52 @@ class TestCompletions:
         )
 
     @pytest.mark.parametrize(
+        ("source", "character", "expected_labels"),
+        [
+            pytest.param('df.groupby("")', -2, {"alpha", "beta"}, id="column_argument"),
+            pytest.param('print("")', -2, set(), id="function_argument"),
+            pytest.param("print('d", None, set(), id="single_quotes"),
+            pytest.param('x = "d', None, set(), id="assignment"),
+            pytest.param('x = "df.al', None, set(), id="attribute_text"),
+            pytest.param(r'x = "\"d', None, set(), id="escaped_quote"),
+            pytest.param('x = """\nd', None, set(), id="triple_quoted"),
+            pytest.param('f"d', None, set(), id="fstring_text"),
+            pytest.param('f"{{d', None, set(), id="fstring_escaped_brace"),
+            pytest.param('f"{df} d', None, set(), id="fstring_after_field"),
+        ],
+    )
+    def test_no_names_in_string(
+        self, source: str, character: int | None, expected_labels: set[str], tmp_path: Path
+    ) -> None:
+        """Test that names from the namespace aren't offered inside string literals."""
+        namespace = {"df": pd.DataFrame({"alpha": [], "beta": []})}
+        server = create_test_server(namespace, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        completions = self._completions(server, text_document, character)
+        assert {c.label for c in completions} == expected_labels
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            pytest.param('print("a", d', id="after_string"),
+            pytest.param('f"{d', id="fstring_field"),
+            pytest.param('f"{{{d', id="fstring_field_after_escaped_brace"),
+            pytest.param('rf"{d', id="raw_fstring_field"),
+            pytest.param('f"""\n{d', id="triple_quoted_fstring_field"),
+            pytest.param('x = """\n""" + d', id="after_triple_quoted"),
+            pytest.param('x = f"""{1:#x}"""\nd', id="after_format_spec_hash"),
+            pytest.param('x = "oops\nd', id="after_unterminated_line"),
+            pytest.param("# don't\nd", id="after_comment_apostrophe"),
+        ],
+    )
+    def test_names_outside_string_content(self, source: str, tmp_path: Path) -> None:
+        """Test that names are still offered in code near strings and in f-string fields."""
+        server = create_test_server({"df": 1}, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        completions = self._completions(server, text_document)
+        assert "df" in {c.label for c in completions}
+
+    @pytest.mark.parametrize(
         ("source", "label", "expected_insert_text"),
         [
             ("my_fu", "my_function", "my_function($0)"),
