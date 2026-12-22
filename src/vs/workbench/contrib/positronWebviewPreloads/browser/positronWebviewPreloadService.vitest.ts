@@ -15,10 +15,12 @@ import { IPositronNotebookOutputWebviewService, INotebookOutputWebview } from '.
 import { IPositronIPyWidgetsService } from '../../../services/positronIPyWidgets/common/positronIPyWidgetsService.js';
 import { IPositronNotebookInstance } from '../../positronNotebook/browser/IPositronNotebookInstance.js';
 import { IOverlayWebview } from '../../webview/browser/webview.js';
+import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IExtensionService } from '../../../services/extensions/common/extensions.js';
 import { IPathService } from '../../../services/path/common/pathService.js';
+import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
 import { IExtensionDescription } from '../../../../platform/extensions/common/extensions.js';
 import { posix } from '../../../../base/common/path.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -89,6 +91,7 @@ describe('PositronWebviewPreloadService - addNotebookOutput rawHtml', () => {
 			stubInterface<IFileService>(),
 			stubInterface<IExtensionService>(),
 			stubInterface<IPathService>(),
+			stubInterface<IWorkbenchEnvironmentService>(),
 			editorService,
 			stubInterface<IInstantiationService>({}),
 		));
@@ -155,12 +158,14 @@ describe('PositronWebviewPreloadService - PDF notebook rendering', () => {
 	let webviewMessages: Emitter<{ message: unknown }>;
 	let postMessage: Mock<IOverlayWebview['postMessage']>;
 	let rendered: { html: string; baseUri?: URI }[];
+	let remoteAuthority: string | undefined;
 	const notebookInstance = stubNotebookInstance('nb-pdf');
 
 	beforeEach(() => {
 		webviewMessages = disposables.add(new Emitter<{ message: unknown }>());
 		postMessage = vi.fn<IOverlayWebview['postMessage']>().mockResolvedValue(true);
 		rendered = [];
+		remoteAuthority = undefined;
 		pdfPreview = stubInterface<IExtensionDescription>({ extensionLocation: pdfPreviewLocation });
 
 		const outputWebviewService: IPositronNotebookOutputWebviewService = {
@@ -196,6 +201,10 @@ describe('PositronWebviewPreloadService - PDF notebook rendering', () => {
 			stubInterface<IPathService>({
 				path: Promise.resolve(posix),
 				fileURI: (path: string) => Promise.resolve(URI.file(path)),
+				get defaultUriScheme() { return remoteAuthority ? Schemas.vscodeRemote : Schemas.file; },
+			}),
+			stubInterface<IWorkbenchEnvironmentService>({
+				get remoteAuthority() { return remoteAuthority; },
 			}),
 			editorService,
 			stubInterface<IInstantiationService>({
@@ -246,6 +255,16 @@ describe('PositronWebviewPreloadService - PDF notebook rendering', () => {
 		webviewMessages.fire({ message: { type: 'ready' } });
 
 		await vi.waitFor(() => expect(fileService.readFile).toHaveBeenCalledWith(URI.file('/data/report.pdf')));
+	});
+
+	it('reads an absolute PDF path from the remote in a remote window', async () => {
+		remoteAuthority = 'localhost:8080';
+		await addPdfOutput('pdf-out-remote', '/data/report.pdf');
+
+		webviewMessages.fire({ message: { type: 'ready' } });
+
+		await vi.waitFor(() => expect(fileService.readFile).toHaveBeenCalledWith(
+			URI.from({ scheme: Schemas.vscodeRemote, authority: 'localhost:8080', path: '/data/report.pdf' })));
 	});
 
 	it('shows a message when the PDF cannot be read', async () => {

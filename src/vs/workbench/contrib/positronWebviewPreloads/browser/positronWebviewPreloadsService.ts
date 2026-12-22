@@ -17,11 +17,12 @@ import { isWebviewDisplayMessage, getWebviewMessageType } from '../../../service
 import { IPositronNotebookInstance } from '../../positronNotebook/browser/IPositronNotebookInstance.js';
 import { NotebookCellsChangeType, NotebookTextModelChangedEvent } from '../../notebook/common/notebookCommon.js';
 import { IPositronIPyWidgetsService } from '../../../services/positronIPyWidgets/common/positronIPyWidgetsService.js';
-import { dirname, joinPath } from '../../../../base/common/resources.js';
+import { dirname, joinPath, toLocalResource } from '../../../../base/common/resources.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { IExtensionService } from '../../../services/extensions/common/extensions.js';
 import { IPathService } from '../../../services/path/common/pathService.js';
+import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
 import { escape } from '../../../../base/common/strings.js';
 import { localize } from '../../../../nls.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -97,6 +98,7 @@ export class PositronWebviewPreloadService extends Disposable implements IPositr
 		@IFileService private _fileService: IFileService,
 		@IExtensionService private _extensionService: IExtensionService,
 		@IPathService private _pathService: IPathService,
+		@IWorkbenchEnvironmentService private _environmentService: IWorkbenchEnvironmentService,
 		@IEditorService private _editorService: IEditorService,
 		@IInstantiationService private _instantiationService: IInstantiationService,
 	) {
@@ -477,9 +479,10 @@ export class PositronWebviewPreloadService extends Disposable implements IPositr
 			outputIds.add(outputId);
 		}
 
-		// Resolve relative paths against the notebook's directory.
+		// Resolve relative paths against the notebook's directory. Absolute
+		// paths are on the machine the kernel runs on, which may be remote.
 		const pdfUri = (await this._pathService.path).isAbsolute(pdfInfo.src)
-			? await this._pathService.fileURI(pdfInfo.src)
+			? toLocalResource(await this._pathService.fileURI(pdfInfo.src), this._environmentService.remoteAuthority, this._pathService.defaultUriScheme)
 			: notebookDirUri && joinPath(notebookDirUri, pdfInfo.src);
 		const pdfPreview = await this._extensionService.getExtension(PDF_PREVIEW_EXTENSION_ID);
 		if (!pdfUri || !pdfPreview) {
@@ -500,9 +503,11 @@ export class PositronWebviewPreloadService extends Disposable implements IPositr
 <head>
 <link rel="stylesheet" href="index.css">
 <style>
+	/* The viewer styles follow the OS color scheme, which gives the page an opaque background when it differs from the theme */
+	:root { color-scheme: normal; }
 	body { margin: 0; padding: 0; position: relative; width: ${width}; max-width: 100%; height: ${height}px; }
-	#open-with { position: absolute; top: 8px; right: 16px; z-index: 1; border: none; border-radius: 2px; padding: 4px 8px; cursor: pointer; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
-	#open-with:hover { background: var(--vscode-button-secondaryHoverBackground); }
+	#open-with { position: absolute; top: 8px; right: 16px; z-index: 1; border: 1px solid var(--vscode-button-secondaryBorder); border-radius: 2px; padding: 4px 8px; cursor: pointer; color: var(--vscode-button-secondaryForeground); --background: var(--vscode-button-secondaryBackground); /* Button colors can be transparent, so put them on an opaque one */ background: linear-gradient(var(--background), var(--background)) var(--vscode-editor-background); }
+	#open-with:hover { --background: var(--vscode-button-secondaryHoverBackground); }
 	/* An outline on the container would be behind the pages */
 	body:has(#viewerContainer:focus-visible)::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--vscode-focusBorder); pointer-events: none; }
 </style>
