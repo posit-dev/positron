@@ -232,9 +232,14 @@ export class ConsoleInlineSuggestions extends Disposable {
 		}
 
 		// Suggestions are otherwise requested only as the user types.
-		this._register(_editor.onDidFocusEditorText(() => this.suggestNextCommand()));
-		this._register(_consoleInstance.onDidChangeState(() => this.suggestNextCommand()));
-		this.suggestNextCommand();
+		this._register(_editor.onDidFocusEditorText(() => {
+			if (!InlineCompletionsController.get(_editor)?.model.get()?.state.get()?.inlineSuggestion) {
+				this.refreshNextCommand();
+			}
+		}));
+		this._register(_consoleInstance.onDidChangeState(() => this.refreshNextCommand()));
+		this._register(_consoleInstance.onDidExecuteCode(() => this.refreshNextCommand()));
+		this.refreshNextCommand();
 	}
 
 	/**
@@ -262,7 +267,7 @@ export class ConsoleInlineSuggestions extends Disposable {
 		const config = this._configurationService;
 		return {
 			suggestNextCommand: config.getValue<boolean>(suggestNextCommandSettingId) === true &&
-				this._consoleInstance.state === PositronConsoleState.Ready,
+				this.isPromptReady(),
 			maxLines: config.getValue<number>(inlineSuggestionsMaxLinesSettingId),
 			includeFiles: config.getValue<string>(inlineSuggestionsSettingId) === 'historyAndFiles',
 			minPrefixLength: config.getValue<number>(inlineSuggestionsMinCharactersSettingId),
@@ -306,25 +311,38 @@ export class ConsoleInlineSuggestions extends Disposable {
 	}
 
 	/**
-	 * Asks for an inline suggestion of the next command when the focused
-	 * input is empty, the prompt is ready, and no suggestion is shown. The
-	 * request waits for the suggestion delay, like those made while typing.
+	 * Gets whether the prompt is waiting for a command: nothing is running, and
+	 * no submitted code is still on its way to the runtime.
+	 *
+	 * @returns Whether the prompt is ready.
 	 */
-	private suggestNextCommand() {
-		if (this._consoleInstance.state === PositronConsoleState.Ready &&
-			this._editor.hasTextFocus() &&
-			this._editor.getOption(EditorOption.inlineSuggest).enabled &&
-			this._editor.getModel()?.getValueLength() === 0) {
-			const model = InlineCompletionsController.get(this._editor)?.model.get();
-			if (model && !model.state.get()?.inlineSuggestion) {
-				// Clear the result of any earlier request for the empty input,
-				// which the model would otherwise reuse instead of fetching.
-				transaction(tx => {
-					model.stop('automatic', tx);
-					model.trigger(tx);
-				});
-			}
+	private isPromptReady(): boolean {
+		return this._consoleInstance.state === PositronConsoleState.Ready &&
+			!this._consoleInstance.codeSubmissionInProgress;
+	}
+
+	/**
+	 * Discards any next command suggested in the empty input, along with any
+	 * request for one, and asks for a new one if the input is focused and the
+	 * prompt is ready. The request waits for the suggestion delay, like those
+	 * made while typing.
+	 */
+	private refreshNextCommand() {
+		if (this._editor.getModel()?.getValueLength() !== 0) {
+			return;
 		}
+		const model = InlineCompletionsController.get(this._editor)?.model.get();
+		if (!model) {
+			return;
+		}
+		transaction(tx => {
+			model.stop('automatic', tx);
+			if (this.isPromptReady() &&
+				this._editor.hasTextFocus() &&
+				this._editor.getOption(EditorOption.inlineSuggest).enabled) {
+				model.trigger(tx);
+			}
+		});
 	}
 }
 

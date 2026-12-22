@@ -14,6 +14,7 @@ import { LanguageFeaturesService } from '../../../../../editor/common/services/l
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { constObservable } from '../../../../../base/common/observable.js';
 import { createTextModel } from '../../../../../editor/test/common/testTextModel.js';
+import { InlineCompletionsModel } from '../../../../../editor/contrib/inlineCompletions/browser/model/inlineCompletionsModel.js';
 import { InlineCompletionsController } from '../../../../../editor/contrib/inlineCompletions/browser/controller/inlineCompletionsController.js';
 import { MockInlineCompletionsProvider, withAsyncTestCodeEditorAndInlineCompletionsModel } from '../../../../../editor/contrib/inlineCompletions/test/browser/utils.js';
 import { IModelService } from '../../../../../editor/common/services/model.js';
@@ -26,6 +27,7 @@ import { ensureNoLeakedDisposables } from '../../../../../test/vitest/vitestUtil
 import { EditorInput } from '../../../../common/editor/editorInput.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { ILanguageRuntimeMetadata } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeCodeExecutedEvent } from '../../../../services/positronConsole/common/positronConsoleCodeExecution.js';
 import { IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IExecutionHistoryService, IInputHistoryEntry } from '../../../../services/positronHistory/common/executionHistoryService.js';
 import { CONTEXT_DEBUG_STATE } from '../../../debug/common/debug.js';
@@ -136,7 +138,9 @@ describe('ConsoleInlineSuggestions', () => {
 		let currentState = state;
 		const consoleInstance = stubInterface<IPositronConsoleInstance>({
 			get state() { return currentState; },
+			codeSubmissionInProgress: false,
 			onDidChangeState: onDidChangeState.event,
+			onDidExecuteCode: Event.None,
 			runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ languageId: 'r' }),
 			sessionId: 's1',
 		});
@@ -148,7 +152,7 @@ describe('ConsoleInlineSuggestions', () => {
 		const textModels = models.map(uri => store.add(createTextModel('', 'r', undefined, uri)));
 		const storageService = store.add(new InMemoryStorageService());
 		const suggestions = store.add(new ConsoleInlineSuggestions(
-			stubInterface<ICodeEditor>({ getModel: () => inputModel, contextKeyService: new MockContextKeyService(), onDidFocusEditorText: Event.None, hasTextFocus: () => false }),
+			stubInterface<ICodeEditor>({ getModel: () => inputModel, getContribution: () => null, contextKeyService: new MockContextKeyService(), onDidFocusEditorText: Event.None, hasTextFocus: () => false }),
 			consoleInstance,
 			() => suggesting,
 			new TestConfigurationService({
@@ -224,14 +228,40 @@ describe('ConsoleInlineSuggestions', () => {
 });
 
 describe('ConsoleInlineSuggestions with an inline completions model', () => {
-	it('suggests the next command once the prompt has been ready for the delay, even after an earlier request returned nothing', async () => {
-		const fit = { when: Date.now(), input: 'm <- lm(mpg ~ wt, mtcars)', sessionId: 's1', started: 7 };
-		const summary = { when: Date.now(), input: 'summary(mtcars)', sessionId: 's1', started: 7 };
-		const entries = [fit, summary, fit, summary, fit, summary, fit];
+	const run = (input: string): IInputHistoryEntry => ({ when: Date.now(), input, sessionId: 's1', started: 7 });
+	const fit = run('m <- lm(mpg ~ wt, mtcars)');
+	const summary = run('summary(mtcars)');
+
+	/** Controls the Console whose input suggests the next command. */
+	interface ITestConsole {
+		/** The history entries, in which fit and summary always alternate. */
+		readonly entries: IInputHistoryEntry[];
+		readonly model: InlineCompletionsModel;
+		submitting: boolean;
+		setState(state: PositronConsoleState): void;
+		fireExecuted(): void;
+	}
+
+	/**
+	 * Runs a test on a focused, empty Console input whose last run command is
+	 * fit, so that the next command is summary.
+	 */
+	function withConsole(initialState: PositronConsoleState, callback: (testConsole: ITestConsole) => Promise<void>) {
 		const provider = new MockInlineCompletionsProvider();
 		return withAsyncTestCodeEditorAndInlineCompletionsModel('', { fakeClock: true, provider }, async ({ editor, model, store, instantiationService }) => {
 			const onDidChangeState = store.add(new Emitter<PositronConsoleState>());
-			let state = PositronConsoleState.Busy;
+			const onDidExecuteCode = store.add(new Emitter<ILanguageRuntimeCodeExecutedEvent>());
+			let state = initialState;
+			const testConsole: ITestConsole = {
+				entries: [fit, summary, fit, summary, fit, summary, fit],
+				model,
+				submitting: false,
+				setState: newState => {
+					state = newState;
+					onDidChangeState.fire(state);
+				},
+				fireExecuted: () => onDidExecuteCode.fire(stubInterface<ILanguageRuntimeCodeExecutedEvent>({})),
+			};
 			const controller = stubInterface<InlineCompletionsController>({ model: constObservable(model) });
 			store.add(new ConsoleInlineSuggestions(
 				stubInterface<ICodeEditor>({
@@ -244,7 +274,9 @@ describe('ConsoleInlineSuggestions with an inline completions model', () => {
 				}),
 				stubInterface<IPositronConsoleInstance>({
 					get state() { return state; },
+					get codeSubmissionInProgress() { return testConsole.submitting; },
 					onDidChangeState: onDidChangeState.event,
+					onDidExecuteCode: onDidExecuteCode.event,
 					runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ languageId: 'r' }),
 					sessionId: 's1',
 				}),
@@ -252,23 +284,54 @@ describe('ConsoleInlineSuggestions with an inline completions model', () => {
 				new TestConfigurationService({ console: { suggestNextCommand: true, inlineSuggestionsMaxLines: 5, inlineSuggestionsDelay: 100 } }),
 				stubInterface<IContextKeyService>({ getContextKeyValue: () => undefined }),
 				stubInterface<IEditorService>({ activeTextEditorControl: undefined, editors: [] }),
-				stubInterface<IExecutionHistoryService>({ getInputEntries: () => entries, getSessionStart: () => 7 }),
+				stubInterface<IExecutionHistoryService>({ getInputEntries: () => testConsole.entries, getSessionStart: () => 7 }),
 				instantiationService.get(ILanguageFeaturesService),
 				stubInterface<IModelService>({ getModels: () => [] }),
 				store.add(new InMemoryStorageService()),
 			));
+			await callback(testConsole);
+			await timeout(1000);
+		});
+	}
+
+	it('suggests the next command once the prompt has been ready for the delay, even after an earlier request returned nothing', () =>
+		withConsole(PositronConsoleState.Busy, async ({ model, setState }) => {
 			await model.trigger();
 			const busy = getShownSuggestion(model);
-			state = PositronConsoleState.Ready;
-			onDidChangeState.fire(state);
+			setState(PositronConsoleState.Ready);
 			await timeout(50);
 			const early = getShownSuggestion(model);
 			await timeout(100);
-			const shown = getShownSuggestion(model);
-			await timeout(1000);
-			expect([busy, early, shown]).toEqual([undefined, undefined, 'summary(mtcars)']);
-		});
-	});
+			expect([busy, early, getShownSuggestion(model)]).toEqual([undefined, undefined, 'summary(mtcars)']);
+		}));
+
+	it('dismisses the next command when code runs, and suggests a new one afterward', () =>
+		withConsole(PositronConsoleState.Ready, async ({ entries, model, setState }) => {
+			await timeout(200);
+			const before = getShownSuggestion(model);
+			setState(PositronConsoleState.Busy);
+			const during = getShownSuggestion(model);
+			entries.push(summary);
+			setState(PositronConsoleState.Ready);
+			await timeout(150);
+			expect([before, during, getShownSuggestion(model)]).toEqual(['summary(mtcars)', undefined, fit.input]);
+		}));
+
+	it('does not suggest the next command while submitted code is on its way to the runtime', () =>
+		withConsole(PositronConsoleState.Ready, async testConsole => {
+			// The input was just cleared, which requests a suggestion.
+			testConsole.submitting = true;
+			await timeout(150);
+			const checking = getShownSuggestion(testConsole.model);
+
+			// The code is sent to the runtime before a request's delay is over.
+			void testConsole.model.trigger();
+			await timeout(50);
+			testConsole.fireExecuted();
+			testConsole.submitting = false;
+			await timeout(150);
+			expect([checking, getShownSuggestion(testConsole.model)]).toEqual([undefined, undefined]);
+		}));
 });
 
 describe('hideShownSuggestion', () => {
