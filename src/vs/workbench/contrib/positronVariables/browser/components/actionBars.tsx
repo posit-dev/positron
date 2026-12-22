@@ -29,6 +29,8 @@ import { usePositronReactServicesContext } from '../../../../../base/browser/pos
 import { PositronDynamicActionBar, DynamicActionBarAction, DEFAULT_ACTION_BAR_BUTTON_WIDTH, DEFAULT_ACTION_BAR_DROPDOWN_BUTTON_WIDTH, DEFAULT_ACTION_BAR_SEPARATOR_WIDTH } from '../../../../../platform/positronActionBar/browser/positronDynamicActionBar.js';
 import { PositronDataExplorerCommandId } from '../../../positronDataExplorerEditor/browser/positronDataExplorerActions.js';
 import { IRuntimeRestoreProgress } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeSession } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { useEventState } from '../../../../../base/browser/ui/react/useEventState.js';
 
 // Constants.
 const kPaddingLeft = 8;
@@ -109,7 +111,9 @@ export const ActionBars = (props: PropsWithChildren<{}>) => {
 	}, [services.positronMemoryUsageService]);
 
 	// Whether the active session still has saved objects to load.
-	const activeSession = positronVariablesContext.activePositronVariablesInstance?.session;
+	const activeInstance = positronVariablesContext.activePositronVariablesInstance;
+	const activeSession = useEventState<ILanguageRuntimeSession | undefined>(
+		activeInstance?.onDidChangeSession, () => activeInstance?.session);
 	const [restoring, setRestoring] = useState(false);
 	useEffect(() => {
 		const isRestoring = (progress?: IRuntimeRestoreProgress) =>
