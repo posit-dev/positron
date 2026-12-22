@@ -7,6 +7,7 @@ import { Lazy } from '../../../../base/common/lazy.js';
 import { DisposableMap, DisposableStore, IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { ITextModel } from '../../../../editor/common/model.js';
+import { URI } from '../../../../base/common/uri.js';
 import { ExtHostConsoleServiceShape, ExtHostPositronContext, IMainThreadHiddenEditorManager, MainPositronContext, MainThreadConsoleServiceShape } from '../../common/positron/extHost.positron.protocol.js';
 import { extHostNamedCustomer, IExtHostContext } from '../../../services/extensions/common/extHostCustomers.js';
 import { IPositronConsoleInstance, IPositronConsoleService } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
@@ -36,6 +37,11 @@ export class MainThreadConsoleService implements MainThreadConsoleServiceShape {
 	 * is disposed when the console is deleted.
 	 */
 	private readonly _consoleEditorTracking = this._disposables.add(new DisposableMap<string>());
+
+	/**
+	 * Console link provider registrations, keyed by the extension host's handle.
+	 */
+	private readonly _consoleLinkProviders = this._disposables.add(new DisposableMap<number>());
 
 	private readonly _proxy: ExtHostConsoleServiceShape;
 
@@ -328,5 +334,19 @@ export class MainThreadConsoleService implements MainThreadConsoleServiceShape {
 		}
 
 		mainThreadConsole.pasteText(text);
+	}
+
+	$registerConsoleLinkProvider(handle: number, languageId: string): void {
+		this._consoleLinkProviders.set(handle, this._positronConsoleService.consoleLinkProviders.register(
+			languageId,
+			async (context, token) => {
+				const links = await this._proxy.$provideConsoleLinks(handle, context, token);
+				return links.map(link => ({ ...link, target: URI.revive(link.target) }));
+			}
+		));
+	}
+
+	$unregisterConsoleLinkProvider(handle: number): void {
+		this._consoleLinkProviders.deleteAndDispose(handle);
 	}
 }

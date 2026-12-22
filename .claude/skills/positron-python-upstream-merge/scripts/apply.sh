@@ -35,8 +35,10 @@ fi
 # Upstream's package-lock.json is left out: Positron installs the extension with pnpm, as a member
 # of the root workspace, so it has no lockfile of its own; the root pnpm-lock.yaml is regenerated
 # with `pnpm install` after the merge commit.
+# build/webpack is left out too: Positron bundles with esbuild and deleted it, and git apply rejects
+# the whole patch if it changes a file that doesn't exist.
 apply_status=0
-git diff --binary --no-renames "$start_ref" "$end_ref" -- . ':(exclude)package-lock.json' |
+git diff --binary --no-renames "$start_ref" "$end_ref" -- . ':(exclude)package-lock.json' ':(exclude)build/webpack' |
 	git apply --3way --directory="$subdir" || apply_status=$?
 if [ "$apply_status" != 0 ] && [ -z "$(git diff --name-only --diff-filter=U)" ]; then
 	echo "git apply failed (exit $apply_status) without leaving conflicts; see the errors above." >&2

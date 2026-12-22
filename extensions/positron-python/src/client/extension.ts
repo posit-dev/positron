@@ -2,9 +2,13 @@
 
 // This line should always be right on top.
 
-if ((Reflect as any).metadata === undefined) {
-    require('reflect-metadata');
-}
+// --- Start Positron ---
+// esbuild hoists imports above a `require` call, and the decorators need this to load first.
+// if ((Reflect as any).metadata === undefined) {
+//     require('reflect-metadata');
+// }
+import 'reflect-metadata';
+// --- End Positron ---
 
 //===============================================
 // We start tracking the extension's startup time at this point.  The

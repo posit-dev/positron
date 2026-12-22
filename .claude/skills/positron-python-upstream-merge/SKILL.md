@@ -31,12 +31,16 @@ The script fetches the tags into `refs/vscode-python/*` (kept for `apply.sh`) an
 - `git diff refs/vscode-python/START refs/vscode-python/END -- package.json build/ python_files/` covers dependencies, contributions, test requirements, and the Python adapters.
 - `NEW` files and `AUTOMERGE[...positron_blocks=0]` files under `src/client/` that Positron code calls. Use `rg` from `src/client/positron/` to find out.
 
+Positron bundles the extension with `esbuild.mts` and `esbuild.browser.mts`, not upstream's webpack. Look for changes that need a matching change there:
+- `git diff refs/vscode-python/START refs/vscode-python/END -- build/webpack`. `apply.sh` leaves this folder out. Port new entry points and externals.
+- A new constructor parameter without `@inject` in an `@injectable()` class that the container creates. esbuild doesn't emit decorator metadata, so Inversify can't infer the type in release builds or after `build-fast`. The watch daemons and unit tests use TypeScript's own output and don't show the problem.
+
 For each change, find the Positron callers of what it changes, especially in `src/client/positron/`. Then put it in one of these groups:
 
 | Group | Typical areas |
 |---|---|
 | **High**: changes behavior that Positron code depends on | `interpreterService` / `getActiveInterpreter` (`positron/manager.ts` starts a session from its result after `onDidChangeInterpreter`), new callers of `_onConfigChanged()` with no scope (Positron then defaults to `startSession: true`), `activationManager`, `nativePythonFinder` (PET), installers, `python_files/posit` kernel deps |
-| **Medium**: build, toolchain, or CI | TypeScript, `@vscode/test-electron`, webpack plugins, `build/test-requirements.txt`, upstream `.github/` changes |
+| **Medium**: build, toolchain, or CI | TypeScript, `@vscode/test-electron`, bundling, `build/test-requirements.txt`, upstream `.github/` changes |
 | **Low**: inert in Positron | Environments extension (`useEnvExtension()` is forced to `false`), `PYTHONSTARTUP`/`pythonrc.py`/PyREPL (forced off in `terminals/pythonStartup.ts`), native REPL, Pylance-only paths, chat tools hidden with `"when": "false"`, telemetry |
 
 A "Low" area can stop being inert. Check that the Positron override still exists before you rely on it.
@@ -49,13 +53,14 @@ A "Low" area can stop being inert. Check that the Positron override still exists
 bash $S/apply.sh START END
 ```
 
-This runs `git diff | git apply --3way` into the subdirectory, leaves out upstream's `package-lock.json` (the extension is a member of Positron's pnpm workspace and has no lockfile of its own), and deletes new upstream files that Positron's `.gitignore` excludes (build artifacts). Conflicted files keep their markers.
+This runs `git diff | git apply --3way` into the subdirectory, leaves out upstream's `package-lock.json` (the extension is a member of Positron's pnpm workspace and has no lockfile of its own) and `build/webpack` (Positron deleted it), and deletes new upstream files that Positron's `.gitignore` excludes (build artifacts). Conflicted files keep their markers.
 
 ### 3. Resolve conflicts
 
 | Situation | Resolution |
 |---|---|
 | `package.json` `version` / `description` | Keep Positron's |
+| Upstream bumps a webpack package or changes a webpack task in `gulpfile.js` | Keep Positron's deletion |
 | Positron has an older version of the same bump (npm dep, action version, pinned requirement) | Take upstream |
 | `extensions/positron-python/.github/**` | Take upstream. These files don't run in Positron CI; they are the reference for step 6 |
 | Upstream edits lines inside a Positron block | Keep the Positron block. If the block holds commented-out upstream code, update that copy to the new upstream code so the next merge diffs cleanly |
@@ -82,7 +87,7 @@ Put everything after this in separate commits under the user's name.
 In `extensions/positron-python`:
 1. `pnpm install` (from the repo root) to update the root `pnpm-lock.yaml`, which holds the extension's dependencies. pnpm ignores `overrides` in a member's `package.json`: the overrides for the workspace members are in the `overrides` of the root `pnpm-workspace.yaml`. Check whether each one that applies to this extension is still needed (`pnpm why --filter python <pkg>`).
 2. `pnpm exec tsc -p ./ --noEmit`. Then, from the repo root, run the TS7 native compiler that Positron CI uses (`build/lib/tsgo.ts`). It is stricter than the extension's TypeScript 5.x. For example, it rejects an interface key that upstream declares twice. Command: `node "$(dirname "$(node -p "require.resolve('@typescript/native/package.json')")")/bin/tsc" --project extensions/positron-python/tsconfig.json --pretty false --noEmit`. If it reports errors in upstream code, fence the fix in a Positron block. Then `pnpm run lint` and `pnpm run format-check`. Fix with `pnpm run format-fix`. Never use the repo-root `scripts/format.mts`, which uses tabs; this extension uses 4 spaces.
-3. `pnpm exec tsc -p ./` (the unit tests run from `out/`), then `pnpm run test:unittests`. Narrow it with `--grep` while you iterate, and run everything at the end. Only `*.unit.test.ts` files run here; other `*.test.ts` files run in CI's extension-host job.
+3. `node esbuild.mts && node esbuild.browser.mts` to bundle what ships. Then `pnpm exec tsc -p ./` (the unit tests run from `out/`), then `pnpm run test:unittests`. Narrow it with `--grep` while you iterate, and run everything at the end. Only `*.unit.test.ts` files run here; other `*.test.ts` files run in CI's extension-host job.
 4. Python: `./scripts/check-python-quality.sh`; pytest in `python_files/posit`; `python python_files/tests/run_all.py` (CI runs `uv run --active python_files/tests/run_all.py`) if upstream changed the `python_files/` adapters. For the last one, mirror the `positron-python-ci.yml` job: `requirements.txt` installed with `pip -t python_files/lib/python`, then `build/test-requirements.txt`. Move the old `python_files/lib/python` to the Trash first: `pip -t` without `--upgrade` skips existing package directories and leaves old code next to new metadata.
 
 ### 6. Mirror upstream CI into Positron (commit: "fix ci")

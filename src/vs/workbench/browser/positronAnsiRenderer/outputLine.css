@@ -1,4 +1,13 @@
 /*---------------------------------------------------------------------------------------------
- *  Copyright (C) 2023-2024 Posit Software, PBC. All rights reserved.
+ *  Copyright (C) 2023-2026 Posit Software, PBC. All rights reserved.
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
+
+/*
+ * Output runs are inline blocks (see outputRun.css). Links from extensions split a run into
+ * pieces inside one such box. Inline pieces flow inside it as the unsplit text did, so the
+ * line wraps the same with and without links.
+ */
+.output-run-split .output-run {
+	display: inline;
+}

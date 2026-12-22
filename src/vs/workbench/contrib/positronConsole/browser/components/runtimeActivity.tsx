@@ -45,6 +45,11 @@ export interface RuntimeActivityProps {
  * @returns The memoized component.
  */
 export const RuntimeActivity = memo((props: RuntimeActivityProps) => {
+	const linkSource = {
+		sessionId: props.positronConsoleInstance.sessionId,
+		languageId: props.positronConsoleInstance.runtimeMetadata.languageId,
+	};
+
 	return (
 		<div className='runtime-activity' data-execution-id={props.runtimeItemActivity.id}>
 			{props.runtimeItemActivity.activityItems.map(activityItem => {
@@ -63,12 +68,14 @@ export const RuntimeActivity = memo((props: RuntimeActivityProps) => {
 							<ActivityOutputStream
 								key={activityItem.id}
 								activityItemStream={activityItem}
+								linkSource={linkSource}
 							/>);
 					} else if (activityItem.type === ActivityItemStreamType.ERROR) {
 						return (
 							<ActivityErrorStream
 								key={activityItem.id}
 								activityItemStream={activityItem}
+								linkSource={linkSource}
 							/>
 						);
 					} else {
@@ -95,6 +102,7 @@ export const RuntimeActivity = memo((props: RuntimeActivityProps) => {
 						<ActivityOutputMessage
 							key={activityItem.id}
 							activityItemOutputMessage={activityItem}
+							linkSource={linkSource}
 						/>
 					);
 				} else if (activityItem instanceof ActivityItemOutputPlot) {

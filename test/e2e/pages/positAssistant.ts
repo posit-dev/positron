@@ -889,7 +889,8 @@ export class PositAssistant {
 	/** Locator for the MCP tool-result accordion, rendered after the tool executes. */
 	mcpToolResult(server: string, tool: string) {
 		return this.frame.locator(
-			`${TOOL_RESULT_ACCORDION_ITEM}:has(:scope :text("${mcpToolId(server, tool)}"))`,
+			// Trailing colon: the loadTools row shows the same id, as its argument.
+			`${TOOL_RESULT_ACCORDION_ITEM}:has(:scope :text("${mcpToolId(server, tool)}:"))`,
 		);
 	}
 
