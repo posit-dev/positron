@@ -11,6 +11,7 @@ import { createTestContainer } from '../../../../../../test/vitest/positronTestC
 import { setupRTLRenderer } from '../../../../../../test/vitest/reactTestingLibrary.js';
 import { DropDownListBox } from '../../../dropDownListBox/dropDownListBox.js';
 import { DropDownListBoxItem } from '../../../dropDownListBox/dropDownListBoxItem.js';
+import { Checkbox } from '../../components/checkbox.js';
 import { OKCancelActionBar } from '../../components/okCancelActionBar.js';
 import { PositronModalDialog } from '../../positronModalDialog.js';
 
@@ -45,6 +46,7 @@ describe('PositronModalDialog Enter', () => {
 					title='Format'
 					onSelectionChanged={() => { }}
 				/>
+				<Checkbox label='Overwrite' onChanged={() => { }} />
 				<OKCancelActionBar onAccept={onAccept} onCancel={onCancel} />
 			</PositronModalDialog>
 		);
@@ -57,6 +59,13 @@ describe('PositronModalDialog Enter', () => {
 		await pressEnterOn('button', 'Format');
 
 		expect(await screen.findByRole('button', { name: 'SVG' })).toBeInTheDocument();
+		expect(onAccept).not.toHaveBeenCalled();
+	});
+
+	it('toggles a focused checkbox and does not accept the dialog', async () => {
+		await pressEnterOn('checkbox', 'Overwrite');
+
+		expect(screen.getByRole('checkbox', { name: 'Overwrite' })).toBeChecked();
 		expect(onAccept).not.toHaveBeenCalled();
 	});
 

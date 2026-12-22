@@ -9,7 +9,6 @@ import { ReactNode, useMemo, useRef } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { ensureNoLeakedDisposables } from '../../../../../test/vitest/vitestUtils.js';
-import { Checkbox } from '../components/checkbox.js';
 import { useModalDialogKeyboard } from '../useModalDialogKeyboard.js';
 
 /**
@@ -111,7 +110,6 @@ describe('useModalDialogKeyboard', () => {
 	it.each([
 		{ control: 'a button', role: 'button', element: <button>Control</button> },
 		{ control: 'a link', role: 'link', element: <a href='https://example.com'>Control</a> },
-		{ control: 'a checkbox', role: 'checkbox', element: <Checkbox label='Control' onChanged={() => { }} /> },
 		// Stands in for a code editor, whose EditContext input jsdom can't create.
 		{ control: 'a code editor', role: 'textbox', element: <div aria-label='Control' className='native-edit-context' role='textbox' tabIndex={0} /> },
 	])('leaves Enter to $control that has focus, instead of clicking the default button', ({ role, element }) => {
