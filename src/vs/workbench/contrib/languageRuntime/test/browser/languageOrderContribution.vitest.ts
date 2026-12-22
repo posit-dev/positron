@@ -19,7 +19,7 @@ import { LanguageOrderContribution } from '../../browser/languageOrderContributi
 
 describe('LanguageOrderContribution', () => {
 	let languageIds: string[];
-	const onDidChangeLanguageIds = new Emitter<void>();
+	const onDidChangeLanguageIds = new Emitter<readonly string[]>();
 	const names: Record<string, string> = { python: 'Python', r: 'R', julia: 'Julia' };
 
 	const ctx = createLightTestContainer()
@@ -57,7 +57,7 @@ describe('LanguageOrderContribution', () => {
 	it('updates when a language is installed', () => {
 		ctx.disposables.add(ctx.instantiationService.createInstance(LanguageOrderContribution));
 		languageIds = ['r', 'python', 'julia'];
-		onDidChangeLanguageIds.fire();
+		onDidChangeLanguageIds.fire(languageIds);
 		expect(items().ids).toEqual(['julia', 'python', 'r']);
 	});
 

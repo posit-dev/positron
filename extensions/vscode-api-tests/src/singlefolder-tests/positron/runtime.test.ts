@@ -547,6 +547,53 @@ suite('positron API - runtime', () => {
 		);
 	});
 
+	test('languageIds includes languageRuntimes contributions', () => {
+		const contributed = vscode.extensions.all.flatMap(extension =>
+			(extension.packageJSON.contributes?.languageRuntimes ?? [])
+				.map((runtime: { languageId: string }) => runtime.languageId));
+
+		assert.ok(contributed.length > 0, 'an extension should contribute a language runtime');
+		assert.deepStrictEqual(
+			contributed.filter(languageId => !positron.runtime.languageIds.includes(languageId)),
+			[],
+			'every contributed language should be listed');
+	});
+
+	test('onDidChangeLanguageIds carries the new languageIds', async () => {
+		const languageId = 'test-language-ids';
+		const initial = positron.runtime.languageIds;
+		const events: { carried: readonly string[]; current: readonly string[] }[] = [];
+		disposables.push(positron.runtime.onDidChangeLanguageIds(carried =>
+			events.push({ carried, current: positron.runtime.languageIds })));
+
+		// Announce the runtime directly, so the test doesn't depend on whether startup discovery is done.
+		const manager = new TestLanguageRuntimeManager();
+		manager.discoverAllRuntimes = async function* () { };
+		const managerDisposable = positron.runtime.registerLanguageRuntimeManager(languageId, manager);
+		disposables.push(managerDisposable);
+		manager.onDidDiscoverRuntimeEmitter.fire({
+			...testLanguageRuntimeMetadata(),
+			languageId,
+			runtimeId: '00000000-0000-0000-0000-900000000000',
+		});
+		await poll(
+			async () => positron.runtime.languageIds,
+			languageIds => languageIds.includes(languageId),
+			'the language should be added');
+
+		managerDisposable.dispose();
+		await poll(
+			async () => positron.runtime.languageIds,
+			languageIds => !languageIds.includes(languageId),
+			'the language should be removed');
+
+		const added = [...initial, languageId].sort();
+		assert.deepStrictEqual(events, [
+			{ carried: added, current: added },
+			{ carried: initial, current: initial },
+		]);
+	});
+
 });
 
 suite('positron API - executeCode', () => {
