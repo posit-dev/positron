@@ -97,11 +97,12 @@ Key dependencies for PWB:
 
 #### Lockfile refresh
 
-The repository installs with pnpm since upstream 1.146: there are three install roots (`.`, `build`, `remote`), each with its own `pnpm-lock.yaml`, and no `package-lock.json`. The weekly workflow `pwb-dependency-audit.yml` runs `scripts/pwb-dependency-audit.sh --fix` on every `pnpm-lock.yaml` and opens a PR from the GitHub App in the `pwb-dependency-audit` environment. If a `pnpm-lock.yaml` has a merge conflict, do not edit it by hand:
+The repository installs with pnpm since upstream 1.146: there are three install roots (`.`, `build`, `remote`), each with its own `pnpm-lock.yaml`, and no `package-lock.json`. If a `pnpm-lock.yaml` has a merge conflict, do not edit it by hand:
 
 1. Take the upstream copy: `git checkout --theirs -- <dir>/pnpm-lock.yaml`.
 2. Add back the PWB dependencies: run `pnpm install --lockfile-only` in `<dir>`. pnpm takes only releases that meet `minimumReleaseAge` in `pnpm-workspace.yaml`.
-3. Apply the advisory fixes again: `echo <dir> > /tmp/roots.txt && bash scripts/pwb-dependency-audit.sh --fix --roots /tmp/roots.txt`. The script needs `pnpm` and `jq`.
+
+Do not run `scripts/pwb-dependency-audit.sh --fix` in Positron. It updates packages in every workspace project, so it moves upstream dependencies past the versions that upstream chose. After the merge, `node scripts/dependency-audit.mts --fix` applies the advisory fixes that change only Positron's own projects.
 
 #### Pinned `@vscode/markdown-editor`
 
