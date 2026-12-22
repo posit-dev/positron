@@ -7,6 +7,7 @@ import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { transaction } from '../../../../base/common/observable.js';
 import { Codicon } from '../../../../base/common/codicons.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
+import { Event } from '../../../../base/common/event.js';
 import { Disposable, IDisposable } from '../../../../base/common/lifecycle.js';
 import { ResourceSet } from '../../../../base/common/map.js';
 import { isDefined } from '../../../../base/common/types.js';
@@ -197,6 +198,9 @@ export function getLanguageInputEntries(
  */
 export class ConsoleInlineSuggestions extends Disposable {
 
+	/** Whether the Console was cleared and nothing has run since */
+	private _cleared = false;
+
 	/**
 	 * Constructor.
 	 *
@@ -237,8 +241,14 @@ export class ConsoleInlineSuggestions extends Disposable {
 				this.refreshNextCommand();
 			}
 		}));
-		this._register(_consoleInstance.onDidChangeState(() => this.refreshNextCommand()));
-		this._register(_consoleInstance.onDidExecuteCode(() => this.refreshNextCommand()));
+		this._register(Event.any<unknown>(_consoleInstance.onDidChangeState, _consoleInstance.onDidExecuteCode)(() => {
+			this._cleared = false;
+			this.refreshNextCommand();
+		}));
+		this._register(_consoleInstance.onDidClearConsole(() => {
+			this._cleared = true;
+			this.refreshNextCommand();
+		}));
 		this.refreshNextCommand();
 	}
 
@@ -267,7 +277,7 @@ export class ConsoleInlineSuggestions extends Disposable {
 		const config = this._configurationService;
 		return {
 			suggestNextCommand: config.getValue<boolean>(suggestNextCommandSettingId) === true &&
-				this.isPromptReady(),
+				this.canSuggestNextCommand(),
 			maxLines: config.getValue<number>(inlineSuggestionsMaxLinesSettingId),
 			includeFiles: config.getValue<string>(inlineSuggestionsSettingId) === 'historyAndFiles',
 			minPrefixLength: config.getValue<number>(inlineSuggestionsMinCharactersSettingId),
@@ -311,20 +321,22 @@ export class ConsoleInlineSuggestions extends Disposable {
 	}
 
 	/**
-	 * Gets whether the prompt is waiting for a command: nothing is running, and
-	 * no submitted code is still on its way to the runtime.
+	 * Gets whether the prompt is waiting for a command that follows the last
+	 * one: nothing is running, no submitted code is still on its way to the
+	 * runtime, and the Console has not been cleared since code last ran.
 	 *
-	 * @returns Whether the prompt is ready.
+	 * @returns Whether the next command can be suggested.
 	 */
-	private isPromptReady(): boolean {
-		return this._consoleInstance.state === PositronConsoleState.Ready &&
+	private canSuggestNextCommand(): boolean {
+		return !this._cleared &&
+			this._consoleInstance.state === PositronConsoleState.Ready &&
 			!this._consoleInstance.codeSubmissionInProgress;
 	}
 
 	/**
 	 * Discards any next command suggested in the empty input, along with any
-	 * request for one, and asks for a new one if the input is focused and the
-	 * prompt is ready. The request waits for the suggestion delay, like those
+	 * request for one, and asks for a new one if the input is focused and one
+	 * can be suggested. The request waits for the suggestion delay, like those
 	 * made while typing.
 	 */
 	private refreshNextCommand() {
@@ -337,7 +349,7 @@ export class ConsoleInlineSuggestions extends Disposable {
 		}
 		transaction(tx => {
 			model.stop('automatic', tx);
-			if (this.isPromptReady() &&
+			if (this.canSuggestNextCommand() &&
 				this._editor.hasTextFocus() &&
 				this._editor.getOption(EditorOption.inlineSuggest).enabled) {
 				model.trigger(tx);

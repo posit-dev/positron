@@ -140,6 +140,7 @@ describe('ConsoleInlineSuggestions', () => {
 			get state() { return currentState; },
 			codeSubmissionInProgress: false,
 			onDidChangeState: onDidChangeState.event,
+			onDidClearConsole: Event.None,
 			onDidExecuteCode: Event.None,
 			runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ languageId: 'r' }),
 			sessionId: 's1',
@@ -240,6 +241,8 @@ describe('ConsoleInlineSuggestions with an inline completions model', () => {
 		submitting: boolean;
 		setState(state: PositronConsoleState): void;
 		fireExecuted(): void;
+		clear(): void;
+		focus(): void;
 	}
 
 	/**
@@ -251,6 +254,8 @@ describe('ConsoleInlineSuggestions with an inline completions model', () => {
 		return withAsyncTestCodeEditorAndInlineCompletionsModel('', { fakeClock: true, provider }, async ({ editor, model, store, instantiationService }) => {
 			const onDidChangeState = store.add(new Emitter<PositronConsoleState>());
 			const onDidExecuteCode = store.add(new Emitter<ILanguageRuntimeCodeExecutedEvent>());
+			const onDidClearConsole = store.add(new Emitter<void>());
+			const onDidFocus = store.add(new Emitter<void>());
 			let state = initialState;
 			const testConsole: ITestConsole = {
 				entries: [fit, summary, fit, summary, fit, summary, fit],
@@ -261,6 +266,8 @@ describe('ConsoleInlineSuggestions with an inline completions model', () => {
 					onDidChangeState.fire(state);
 				},
 				fireExecuted: () => onDidExecuteCode.fire(stubInterface<ILanguageRuntimeCodeExecutedEvent>({})),
+				clear: () => onDidClearConsole.fire(),
+				focus: () => onDidFocus.fire(),
 			};
 			const controller = stubInterface<InlineCompletionsController>({ model: constObservable(model) });
 			store.add(new ConsoleInlineSuggestions(
@@ -269,13 +276,14 @@ describe('ConsoleInlineSuggestions with an inline completions model', () => {
 					getOption: id => editor.getOption(id),
 					getContribution: <T>() => controller as T,
 					contextKeyService: new MockContextKeyService(),
-					onDidFocusEditorText: Event.None,
+					onDidFocusEditorText: onDidFocus.event,
 					hasTextFocus: () => true,
 				}),
 				stubInterface<IPositronConsoleInstance>({
 					get state() { return state; },
 					get codeSubmissionInProgress() { return testConsole.submitting; },
 					onDidChangeState: onDidChangeState.event,
+					onDidClearConsole: onDidClearConsole.event,
 					onDidExecuteCode: onDidExecuteCode.event,
 					runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ languageId: 'r' }),
 					sessionId: 's1',
@@ -315,6 +323,19 @@ describe('ConsoleInlineSuggestions with an inline completions model', () => {
 			setState(PositronConsoleState.Ready);
 			await timeout(150);
 			expect([before, during, getShownSuggestion(model)]).toEqual(['summary(mtcars)', undefined, fit.input]);
+		}));
+
+	it('suggests no next command once the Console is cleared, even when refocused, until code runs', () =>
+		withConsole(PositronConsoleState.Ready, async ({ clear, focus, model, setState }) => {
+			await timeout(200);
+			clear();
+			focus();
+			await timeout(150);
+			const cleared = getShownSuggestion(model);
+			setState(PositronConsoleState.Busy);
+			setState(PositronConsoleState.Ready);
+			await timeout(150);
+			expect([cleared, getShownSuggestion(model)]).toEqual([undefined, 'summary(mtcars)']);
 		}));
 
 	it('does not suggest the next command while submitted code is on its way to the runtime', () =>
