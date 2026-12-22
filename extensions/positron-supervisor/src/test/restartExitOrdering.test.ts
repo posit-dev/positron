@@ -4,9 +4,12 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as assert from 'assert';
+import { once } from 'events';
+import { AddressInfo } from 'net';
+import { WebSocketServer } from 'ws';
 import { KallichoreSession } from '../KallichoreSession';
 import { JupyterCommand } from '../jupyter/JupyterCommand';
-import { createSession, markConnected } from './kallichoreSessionFixture';
+import { createSession } from './kallichoreSessionFixture';
 
 /**
  * Regression tests for the restart message ordering race.
@@ -22,20 +25,33 @@ import { createSession, markConnected } from './kallichoreSessionFixture';
  */
 suite('Restart exit ordering', () => {
 
+	let server: WebSocketServer;
+
+	setup(async () => {
+		server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+		await once(server, 'listening');
+	});
+
+	teardown(() => {
+		server.close();
+	});
+
 	/**
-	 * Creates a session whose restart request stays in flight until the
+	 * Creates a connected session whose restart request stays in flight until the
 	 * returned `completeRestart` is called, mirroring the real server, which
 	 * only answers the restart request once the replacement kernel is up.
 	 */
-	function newSession() {
+	async function newSession() {
 		let completeRestart = () => { };
 		const restartAnswered = new Promise<void>(resolve => { completeRestart = resolve; });
 		const session = createSession({
+			basePath: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
 			restartSession: async () => {
 				await restartAnswered;
 				return {};
 			},
 		});
+		await session.connect();
 		return { session, completeRestart };
 	}
 
@@ -53,8 +69,7 @@ suite('Restart exit ordering', () => {
 	}
 
 	test('keeps the connection when the exit arrives before the replacement kernel starts', async () => {
-		const { session, completeRestart } = newSession();
-		markConnected(session);
+		const { session, completeRestart } = await newSession();
 		try {
 			const restarting = session.restart();
 
@@ -74,8 +89,7 @@ suite('Restart exit ordering', () => {
 	});
 
 	test('keeps the connection when the exit arrives after the replacement kernel starts', async () => {
-		const { session, completeRestart } = newSession();
-		markConnected(session);
+		const { session, completeRestart } = await newSession();
 		try {
 			const restarting = session.restart();
 

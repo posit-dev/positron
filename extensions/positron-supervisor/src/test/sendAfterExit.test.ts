@@ -86,6 +86,33 @@ suite('Sends after kernel exit', () => {
 		}
 	});
 
+	test('resumes on a new websocket after disconnecting while suspended', async () => {
+		const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+		await once(server, 'listening');
+		const { port } = server.address() as AddressInfo;
+		let connections = 0;
+		server.on('connection', () => connections++);
+
+		const session = createSession({
+			basePath: `http://127.0.0.1:${port}`,
+			resumeSession: async () => ({ data: { kernel_info: { language_info: {} } } }),
+		});
+		try {
+			await settled(session.connect());
+			session.handleMessage({ kind: 'kernel', status: { status: positron.RuntimeState.Suspended, reason: 'test' } });
+			const disconnected = new Promise<void>(resolve => session.onDidDisconnect(resolve));
+			session.disconnect();
+			await settled(disconnected);
+
+			await settled(session.resumeKernel({ argv: ['kernel'], display_name: 'R', language: 'R', kernel_protocol_version: '5.5' }));
+			await settled(session.sendCommand(newCommand()));
+			assert.strictEqual(connections, 2);
+		} finally {
+			session.dispose();
+			server.close();
+		}
+	});
+
 	test('rejects a send that was waiting for the connection when the kernel exited', async () => {
 		const session = createSession();
 		markConnected(session);
@@ -157,19 +184,32 @@ suite('Sends after kernel exit', () => {
 	});
 
 	test('waits for the new connection when an exited kernel is restarted', async () => {
-		const session = createSession({ restartSession: async () => ({}) });
+		const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+		await once(server, 'listening');
+		const { port } = server.address() as AddressInfo;
+
+		const restarted = new PromiseHandles<object>();
+		const session = createSession({
+			basePath: `http://127.0.0.1:${port}`,
+			restartSession: () => restarted.promise,
+		});
 		markConnected(session);
 		markExited(session);
 		try {
-			await session.restart();
+			const restart = session.restart();
 
 			// Restart must replace the cancelled barrier before the new kernel
 			// connects, so this send waits instead of inheriting the old exit.
 			const sent = session.sendCommand(newCommand()).then(() => 'sent', () => 'rejected');
 			const waiting = new Promise<string>(resolve => setTimeout(() => resolve('waiting'), 100));
 			assert.strictEqual(await Promise.race([sent, waiting]), 'waiting');
+
+			restarted.resolve({});
+			await settled(restart);
+			assert.strictEqual(await settled(sent), 'sent');
 		} finally {
 			session.dispose();
+			server.close();
 		}
 	});
 
