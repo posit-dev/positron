@@ -14,6 +14,7 @@ extensions/open-remote-ssh
 extensions/open-remote-wsl
 extensions/positron-code-cells
 extensions/positron-connections
+extensions/positron-copilot-completions
 extensions/positron-data-driver-databricks
 extensions/positron-data-driver-duckdb
 extensions/positron-data-driver-odbc
