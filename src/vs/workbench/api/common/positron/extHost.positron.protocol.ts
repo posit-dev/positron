@@ -184,6 +184,7 @@ export interface ExtHostLanguageRuntimeShape {
 	$getHostedLanguageContributions(): Promise<IHostedLanguageContribution[]>;
 	$registerLanguageRuntimeFromPath(languageId: string, path: string): Promise<ILanguageRuntimeMetadata | undefined>;
 	$onDidRegisterLanguageRuntime(metadata: ILanguageRuntimeMetadata): void;
+	$acceptLanguageIds(languageIds: readonly string[]): void;
 	$notifyForegroundSessionChanged(sessionId: string | undefined): void;
 	$updateProxySessionState(sessionId: string, state: RuntimeState): void;
 	$notifyProxySessionDisconnected(sessionId: string): void;

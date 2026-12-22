@@ -1974,6 +1974,14 @@ export class MainThreadLanguageRuntime
 				this._proxy.$onDidRegisterLanguageRuntime(metadata);
 			}));
 
+		// Keep the extension host's copy of the language IDs up to date, so
+		// extensions can read them synchronously.
+		this._proxy.$acceptLanguageIds(this._runtimeStartupService.languageIds);
+		this._disposables.add(
+			this._runtimeStartupService.onDidChangeLanguageIds(languageIds => {
+				this._proxy.$acceptLanguageIds(languageIds);
+			}));
+
 		// Track code execution events in the Console, Notebooks, and Quarto
 		// documents and forward them to the event host
 		this._disposables.add(

@@ -357,6 +357,7 @@ function createMainThreadLanguageRuntime(
 	consoleExecuteCode?: IPositronConsoleService['executeCode'],
 	options: {
 		getPreferredRuntime?: IRuntimeStartupService['getPreferredRuntime'];
+		onDidChangeLanguageIds?: IRuntimeStartupService['onDidChangeLanguageIds'];
 		proxy?: Partial<ExtHostLanguageRuntimeShape>;
 		suspendStoreService?: IRuntimeSuspendStoreService;
 	} = {},
@@ -366,7 +367,7 @@ function createMainThreadLanguageRuntime(
 	const quartoEmitter = disposables.add(new Emitter<ILanguageRuntimeCodeExecutedEvent>());
 
 	const $notifyCodeExecuted = vi.fn();
-	const proxy = stubInterface<ExtHostLanguageRuntimeShape>({ $notifyCodeExecuted, ...options.proxy });
+	const proxy = stubInterface<ExtHostLanguageRuntimeShape>({ $notifyCodeExecuted, $acceptLanguageIds: vi.fn(), ...options.proxy });
 	const extHostContext = stubInterface<IExtHostContext>({
 		getProxy: (() => proxy) as unknown as IExtHostContext['getProxy'],
 	});
@@ -377,6 +378,8 @@ function createMainThreadLanguageRuntime(
 		runtimeSessionService,
 		stubInterface<IRuntimeStartupService>({
 			registerRuntimeManager: () => Disposable.None,
+			languageIds: ['python'],
+			onDidChangeLanguageIds: options.onDidChangeLanguageIds ?? Event.None,
 			...(options.getPreferredRuntime && { getPreferredRuntime: options.getPreferredRuntime }),
 		}),
 		stubInterface<IRuntimeNotebookKernelService>({ initialize: vi.fn(), onDidExecuteCode: notebookEmitter.event }),
@@ -475,6 +478,22 @@ describe('MainThreadLanguageRuntime - extension host restart', () => {
 
 		expect(restored).toBeInstanceOf(ExtHostLanguageRuntimeSessionAdapter);
 		expect(restored.sessionId).toBe('python-1');
+	});
+});
+
+describe('MainThreadLanguageRuntime - language IDs', () => {
+	const disposables = ensureNoLeakedDisposables();
+
+	it('sends the language IDs at startup and when they change', () => {
+		const changed = disposables.add(new Emitter<readonly string[]>());
+		const $acceptLanguageIds = vi.fn();
+		createMainThreadLanguageRuntime(disposables, stubInterface<IRuntimeSessionService>({
+			registerSessionManager: () => Disposable.None,
+		}), undefined, { proxy: { $acceptLanguageIds }, onDidChangeLanguageIds: changed.event });
+
+		changed.fire(['python', 'zig']);
+
+		expect($acceptLanguageIds.mock.calls).toEqual([[['python']], [['python', 'zig']]]);
 	});
 });
 

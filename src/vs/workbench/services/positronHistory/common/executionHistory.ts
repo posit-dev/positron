@@ -194,6 +194,10 @@ export class ExecutionHistoryService extends Disposable implements IExecutionHis
 		return this.getLanguageHistory(languageId)?.getInputHistory() || [];
 	}
 
+	getSessionStart(languageId: string, sessionId: string): number | undefined {
+		return this._languageHistories.get(languageId)?.getSessionStart(sessionId);
+	}
+
 	/**
 	 * Attempt to get the language history for a given language ID. If the history
 	 * doesn't exist, create it.
@@ -239,7 +243,7 @@ export class ExecutionHistoryService extends Disposable implements IExecutionHis
 	 */
 	private beginRecordingHistory(session: ILanguageRuntimeSession, startMode: RuntimeStartMode): void {
 		// Attach the session to the language history
-		this.getLanguageHistory(session.runtimeMetadata.languageId)?.attachSession(session);
+		this.getLanguageHistory(session.runtimeMetadata.languageId)?.attachSession(session, startMode);
 
 		// Create a new execution history for the runtime if we don't already have one
 		if (this._executionHistories.has(session.sessionId)) {
