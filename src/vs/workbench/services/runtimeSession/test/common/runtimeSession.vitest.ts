@@ -3008,6 +3008,35 @@ describe('Positron - RuntimeSessionService', () => {
 			}).toEqual({ session: true, state: RuntimeState.Suspended, consoleSession: true });
 		});
 
+		it.each(['console', 'notebook'])('returns a suspended %s session to its interpreter when it cannot resume with another', async kind => {
+			const session = await (kind === 'console' ? startConsole(runtime) : startNotebook(runtime));
+			await waitForRuntimeState(session, RuntimeState.Ready);
+			const name = session.dynState.sessionName;
+			await runtimeSessionService.suspendSession(session.sessionId, false);
+			vi.spyOn(manager, 'restoreSession').mockImplementation(async (runtime_, metadata, sessionName_) => {
+				const restored = new RestoredSuspendedSession(metadata, runtime_);
+				restored.dynState.sessionName = sessionName_;
+				if (runtime_ === anotherRuntime) {
+					vi.spyOn(restored, 'resume').mockRejectedValue(new Error('no'));
+				}
+				return restored;
+			});
+
+			await expect(runtimeSessionService.resumeSession(session.sessionId, anotherRuntime)).rejects.toThrow('no');
+
+			const current = runtimeSessionService.getSession(session.sessionId)!;
+			ctx.disposables.add(current);
+			const mapped = (runtime_: ILanguageRuntimeMetadata) => kind === 'console' ?
+				runtimeSessionService.getConsoleSessionForRuntime(runtime_.runtimeId) :
+				runtimeSessionService.getNotebookSessionForNotebookUri(notebookUri);
+			expect({
+				runtimeId: current.runtimeMetadata.runtimeId,
+				name: current.dynState.sessionName,
+				state: current.getRuntimeState(),
+				mapped: mapped(runtime) === current,
+			}).toEqual({ runtimeId: runtime.runtimeId, name, state: RuntimeState.Suspended, mapped: true });
+		});
+
 		it('resumes the suspended session of a notebook it starts', async () => {
 			const session = await startNotebook(runtime);
 			await waitForRuntimeState(session, RuntimeState.Ready);

@@ -1094,6 +1094,7 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			throw new Error(`Cannot resume ${this.dynState.sessionName}; it is ${this._runtimeState}.`);
 		}
 		const launch = await this.buildNewSession(kernelSpec, this.mcpWorkspaceId);
+		const { client_metadata } = (await this._api.getSession(this.metadata.sessionId)).data;
 		this.onStateChange(positron.RuntimeState.Starting, 'resuming');
 		// Progress from the kernel is newer than the snapshot in the response.
 		let progressReceived = false;
@@ -1105,9 +1106,18 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 				{ launch, background: true, client_metadata: launch.client_metadata })).data;
 		} catch (err) {
 			progressListener.dispose();
+			// The server keeps the client metadata of a resume that fails.
+			if (client_metadata) {
+				try {
+					await this._api.updateClientMetadata(this.metadata.sessionId, { client_metadata });
+				} catch (updateErr) {
+					this.log(`Could not reset the session's metadata: ${summarizeError(updateErr)}`, vscode.LogLevel.Warning);
+				}
+			}
 			this.onStateChange(positron.RuntimeState.Suspended, 'resume failed');
-			const message = isAxiosError(err) ? err.response?.data?.error?.message : undefined;
-			throw new Error(message ?? summarizeError(err));
+			// A kernel that fails to start is a StartupError; other failures are an Error.
+			const data = isAxiosError(err) ? err.response?.data : undefined;
+			throw new Error(data?.error?.message ?? data?.message ?? summarizeError(err));
 		}
 		// After a window reload the session has no websocket yet.
 		if (!this._socket) {

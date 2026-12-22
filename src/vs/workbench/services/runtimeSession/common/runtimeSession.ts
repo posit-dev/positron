@@ -1543,28 +1543,54 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 	}
 
 	/**
-	 * Resumes a suspended session with another interpreter of its language.
-	 * The session is restored again for the interpreter, keeping its ID, and
-	 * the new session object resumes.
+	 * Resumes a suspended session with another interpreter of its language. If
+	 * it can't resume, it goes back to its own interpreter, so that the user
+	 * can choose again.
 	 */
 	private async resumeWithRuntime(session: ILanguageRuntimeSession, runtime: ILanguageRuntimeMetadata): Promise<void> {
 		this._logService.info(`Resuming session ${formatLanguageRuntimeSession(session)} ` +
 			`with ${formatLanguageRuntimeMetadata(runtime)}`);
-		const { sessionId, metadata } = session;
+		const { runtimeMetadata } = session;
 		const sessionName = session.dynState.sessionName;
-		const oldRuntimeName = session.runtimeMetadata.runtimeName;
+		const oldRuntimeName = runtimeMetadata.runtimeName;
 		const name = sessionName.startsWith(oldRuntimeName) ?
 			runtime.runtimeName + sessionName.slice(oldRuntimeName.length) : sessionName;
+
+		await this.replaceSuspendedSession(session, runtime, name);
+		const restored = this.getSession(session.sessionId);
+		if (restored?.getRuntimeState() !== RuntimeState.Suspended) {
+			return;
+		}
+		try {
+			await restored.resume!();
+		} catch (err) {
+			try {
+				await this.replaceSuspendedSession(restored, runtimeMetadata, sessionName);
+			} catch (restoreErr) {
+				this._logService.error(`Could not return session ${formatLanguageRuntimeSession(restored)} ` +
+					`to ${formatLanguageRuntimeMetadata(runtimeMetadata)}: ${restoreErr}`);
+			}
+			throw err;
+		}
+	}
+
+	/**
+	 * Restores a suspended session again for another interpreter, with a new
+	 * session object that keeps its ID. The session stays as it was if the
+	 * restore fails.
+	 */
+	private async replaceSuspendedSession(session: ILanguageRuntimeSession, runtime: ILanguageRuntimeMetadata,
+		sessionName: string): Promise<void> {
+		const { sessionId, metadata } = session;
 		const hasConsole = !!this._activeSessionsBySessionId.get(sessionId)?.hasConsole;
 
 		// The restore must not find the session as the notebook's session.
 		this.updateSessionMapsAfterExit(session);
 		try {
-			await this.restoreRuntimeSession(runtime, metadata, name, hasConsole,
+			await this.restoreRuntimeSession(runtime, metadata, sessionName, hasConsole,
 				this._foregroundSessionId === sessionId, false);
 		} finally {
 			if (this.getSession(sessionId) === session) {
-				// The restore failed; the session stays as it was.
 				if (isNotebookLanguageRuntimeSession(session)) {
 					this._notebookSessionsByNotebookUri.set(session.metadata.notebookUri, session);
 				} else {
@@ -1573,10 +1599,6 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 			} else {
 				session.dispose();
 			}
-		}
-		const restored = this.getSession(sessionId);
-		if (restored?.getRuntimeState() === RuntimeState.Suspended) {
-			await restored.resume!();
 		}
 	}
 

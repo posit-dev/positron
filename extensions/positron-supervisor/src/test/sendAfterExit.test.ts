@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as assert from 'assert';
+import { AxiosError, AxiosResponse } from 'axios';
 import { once } from 'events';
 import { AddressInfo } from 'net';
 import * as positron from 'positron';
@@ -95,6 +96,7 @@ suite('Sends after kernel exit', () => {
 
 		const session = createSession({
 			basePath: `http://127.0.0.1:${port}`,
+			getSession: async () => ({ data: {} }),
 			resumeSession: async () => ({ data: { kernel_info: { language_info: {} } } }),
 		});
 		try {
@@ -110,6 +112,29 @@ suite('Sends after kernel exit', () => {
 		} finally {
 			session.dispose();
 			server.close();
+		}
+	});
+
+	test('reports why a resume failed and puts the stored metadata back', async () => {
+		const client_metadata = { sessionName: 'stored' };
+		const updates: unknown[] = [];
+		const session = createSession({
+			getSession: async () => ({ data: { client_metadata } }),
+			resumeSession: async () => {
+				throw new AxiosError('Request failed with status code 400', undefined, undefined, undefined,
+					{ status: 400, data: { code: 'failed', message: 'The kernel exited' } } as AxiosResponse);
+			},
+			updateClientMetadata: async (_sessionId: string, update: unknown) => { updates.push(update); },
+		});
+		session.handleMessage({ kind: 'kernel', status: { status: positron.RuntimeState.Suspended, reason: 'test' } });
+		try {
+			await assert.rejects(
+				settled(session.resumeKernel({ argv: ['kernel'], display_name: 'R', language: 'R', kernel_protocol_version: '5.5' })),
+				{ message: 'The kernel exited' });
+			assert.deepStrictEqual({ updates, state: session.runtimeState },
+				{ updates: [{ client_metadata }], state: positron.RuntimeState.Suspended });
+		} finally {
+			session.dispose();
 		}
 	});
 
