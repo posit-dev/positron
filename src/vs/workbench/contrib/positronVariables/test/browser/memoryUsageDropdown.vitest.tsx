@@ -25,7 +25,7 @@ describe('MemoryUsageDropdown', () => {
 		.stub(IRuntimeSessionService, stubInterface<IRuntimeSessionService>({
 			activeSessions: [stubInterface<ILanguageRuntimeSession>({
 				getRuntimeState: () => RuntimeState.Suspended,
-				dynState: { sessionName: 'R 4.4' } as ILanguageRuntimeSession['dynState'],
+				dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ sessionName: 'R 4.4' }),
 			})],
 		}))
 		.build();

@@ -58,7 +58,7 @@ describe('Manage Suspended Sessions dialog', () => {
 		skipped: [],
 		diskBytes: 2048,
 		memoryBytes: 32 * 1024 ** 2,
-		sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Console } as IRuntimeSessionMetadata,
+		sessionMetadata: stubInterface<IRuntimeSessionMetadata>({ sessionMode: LanguageRuntimeSessionMode.Console, notebookUri: undefined }),
 	};
 
 	const notebookRecord: IRuntimeSuspendedSessionInfo = {
@@ -67,16 +67,27 @@ describe('Manage Suspended Sessions dialog', () => {
 		sessionName: 'analysis.qmd',
 		inCurrentWorkspace: true,
 		workspaceUri: undefined,
-		runtimeMetadata: { runtimeId: 'py-1' } as ILanguageRuntimeMetadata,
-		sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Notebook, notebookUri: URI.file('/projects/here/analysis.qmd') } as IRuntimeSessionMetadata,
+		runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ runtimeId: 'py-1' }),
+		sessionMetadata: stubInterface<IRuntimeSessionMetadata>({ sessionMode: LanguageRuntimeSessionMode.Notebook, notebookUri: URI.file('/projects/here/analysis.qmd') }),
+	};
+
+	const snapshot: IMemoryUsageSnapshot = {
+		timestamp: 0,
+		totalSystemMemory: 16 * 1024 ** 3,
+		freeSystemMemory: 1024 ** 3,
+		kernelSessions: [{ sessionId: 'live', sessionName: 'R 4.5', languageId: 'r', memoryBytes: 3 * 1024 ** 3 }],
+		kernelTotalBytes: 3 * 1024 ** 3,
+		positronOverheadBytes: 0,
+		extensionHostOverheadBytes: 0,
+		otherProcessesBytes: 12 * 1024 ** 3,
 	};
 
 	function show(options: { confirmed?: boolean; adoptError?: Error; snapshot?: IMemoryUsageSnapshot; storeInfo?: IRuntimeSuspendStoreInfo; records?: IRuntimeSuspendedSessionInfo[] } = {}) {
 		const live = stubInterface<ILanguageRuntimeSession>({
 			sessionId: 'live',
 			getRuntimeState: () => RuntimeState.Idle,
-			dynState: { sessionName: 'R 4.5' } as ILanguageRuntimeSession['dynState'],
-			runtimeMetadata: { languageId: 'r' } as ILanguageRuntimeMetadata,
+			dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ sessionName: 'R 4.5' }),
+			runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ languageId: 'r' }),
 			checkSuspend: vi.fn(),
 			lastUsed: 0,
 			suspendProgress: undefined,
@@ -113,7 +124,7 @@ describe('Manage Suspended Sessions dialog', () => {
 					if (options.adoptError) {
 						throw options.adoptError;
 					}
-					return { ...record, runtimeMetadata: { runtimeId: 'py-1' } as ILanguageRuntimeMetadata, sessionMetadata: record.sessionMetadata! };
+					return { ...record, runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ runtimeId: 'py-1' }), sessionMetadata: record.sessionMetadata! };
 				}),
 			}),
 		};
@@ -197,12 +208,7 @@ describe('Manage Suspended Sessions dialog', () => {
 	});
 
 	it('counts only active sessions toward memory', async () => {
-		show({
-			snapshot: {
-				totalSystemMemory: 16 * 1024 ** 3, freeSystemMemory: 1024 ** 3,
-				kernelSessions: [{ sessionId: 'live', memoryBytes: 3 * 1024 ** 3 }],
-			} as IMemoryUsageSnapshot,
-		});
+		show({ snapshot });
 
 		expect(await screen.findByText('3GB')).toBeInTheDocument();
 		expect(screen.getByText('used by 1 active session')).toBeInTheDocument();
@@ -233,12 +239,7 @@ describe('Manage Suspended Sessions dialog', () => {
 	});
 
 	it('opens the memory details popup from the memory card', async () => {
-		show({
-			snapshot: {
-				totalSystemMemory: 16 * 1024 ** 3, freeSystemMemory: 1024 ** 3,
-				kernelSessions: [{ sessionId: 'live', memoryBytes: 3 * 1024 ** 3 }],
-			} as IMemoryUsageSnapshot,
-		});
+		show({ snapshot });
 
 		await userEvent.click(await screen.findByRole('button', { name: 'Details...' }));
 

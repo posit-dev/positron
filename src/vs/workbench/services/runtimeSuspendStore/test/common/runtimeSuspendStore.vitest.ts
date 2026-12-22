@@ -23,8 +23,8 @@ describe('RuntimeSuspendStoreService', () => {
 			reason: 'user',
 			inCurrentWorkspace: false,
 			skipped: [],
-			runtimeMetadata: { runtimeId: 'r-1' } as ILanguageRuntimeMetadata,
-			sessionMetadata: { sessionId: 's1', sessionMode } as IRuntimeSessionMetadata,
+			runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ runtimeId: 'r-1' }),
+			sessionMetadata: stubInterface<IRuntimeSessionMetadata>({ sessionId: 's1', sessionMode }),
 		};
 	}
 

@@ -21,12 +21,12 @@ describe('confirmResumeMemory', () => {
 			}),
 			memoryUsageService: stubInterface<IPositronMemoryUsageService>({
 				// 1000MB total, 200MB free.
-				currentSnapshot: { totalSystemMemory: 1000 * MB, freeSystemMemory: 200 * MB } as IMemoryUsageSnapshot,
+				currentSnapshot: stubInterface<IMemoryUsageSnapshot>({ totalSystemMemory: 1000 * MB, freeSystemMemory: 200 * MB }),
 				lowMemoryThresholds: { percent: 10, megabytes: 0 },
 			}),
 			preferencesService: stubInterface<IPreferencesService>({}),
 			suspendStoreService: stubInterface<IRuntimeSuspendStoreService>({
-				listSuspendedSessions: async () => [{ sessionId: 's', memoryBytes: neededMB * MB } as IRuntimeSuspendedSessionInfo],
+				listSuspendedSessions: async () => [stubInterface<IRuntimeSuspendedSessionInfo>({ sessionId: 's', memoryBytes: neededMB * MB })],
 			}),
 		};
 		return services;

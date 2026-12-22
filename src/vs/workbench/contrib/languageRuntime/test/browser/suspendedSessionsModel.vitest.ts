@@ -16,9 +16,9 @@ function session(sessionId: string, state: RuntimeState, canSuspend = true,
 	return stubInterface<ILanguageRuntimeSession>({
 		sessionId,
 		getRuntimeState: () => state,
-		dynState: { sessionName: sessionId } as ILanguageRuntimeSession['dynState'],
-		runtimeMetadata: { languageId: 'r', runtimeId: 'r-1' } as ILanguageRuntimeMetadata,
-		metadata: { sessionId, sessionMode: LanguageRuntimeSessionMode.Console } as IRuntimeSessionMetadata,
+		dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ sessionName: sessionId }),
+		runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ languageId: 'r', runtimeId: 'r-1' }),
+		metadata: stubInterface<IRuntimeSessionMetadata>({ sessionId, sessionMode: LanguageRuntimeSessionMode.Console, notebookUri: undefined }),
 		checkSuspend: canSuspend ? vi.fn() : undefined,
 		lastUsed: 0,
 		suspendProgress: undefined,
@@ -36,7 +36,7 @@ function record(sessionId: string, overrides: Partial<IRuntimeSuspendedSessionIn
 		reason: 'user',
 		inCurrentWorkspace: false,
 		skipped: [],
-		sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Console } as IRuntimeSessionMetadata,
+		sessionMetadata: stubInterface<IRuntimeSessionMetadata>({ sessionMode: LanguageRuntimeSessionMode.Console, notebookUri: undefined }),
 		...overrides,
 	};
 }
@@ -65,19 +65,19 @@ describe('buildSessionGroups', () => {
 				record('here', { inCurrentWorkspace: true }),
 				record('here-notebook', {
 					inCurrentWorkspace: true,
-					runtimeMetadata: { runtimeId: 'py-1' } as ILanguageRuntimeMetadata,
-					sessionMetadata: {
+					runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ runtimeId: 'py-1' }),
+					sessionMetadata: stubInterface<IRuntimeSessionMetadata>({
 						sessionMode: LanguageRuntimeSessionMode.Notebook,
 						notebookUri: URI.file('/projects/here/analysis.qmd'),
-					} as IRuntimeSessionMetadata,
+					}),
 				}),
 				record('untitled-notebook', {
 					inCurrentWorkspace: true,
-					runtimeMetadata: { runtimeId: 'py-1' } as ILanguageRuntimeMetadata,
-					sessionMetadata: {
+					runtimeMetadata: stubInterface<ILanguageRuntimeMetadata>({ runtimeId: 'py-1' }),
+					sessionMetadata: stubInterface<IRuntimeSessionMetadata>({
 						sessionMode: LanguageRuntimeSessionMode.Notebook,
 						notebookUri: URI.from({ scheme: 'untitled', path: 'Untitled-1' }),
-					} as IRuntimeSessionMetadata,
+					}),
 				}),
 				record('empty-window'),
 				record('churn', { workspaceUri: 'file:///projects/churn' }),

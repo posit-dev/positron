@@ -64,7 +64,7 @@ test.describe('Sessions: Manage Suspended Sessions', {
 			await (await rowAction(dialog, /^Suspend /)).click();
 			await expect(button(/^Delete /)).toHaveCount(1, { timeout: 60000 });
 			await (await rowAction(dialog, /^Delete /)).click();
-			await page.getByRole('dialog').filter({ hasText: "You can't undo this action." }).getByRole('button', { name: 'Delete' }).click();
+			await page.getByRole('dialog').filter({ hasText: 'You can\'t undo this action.' }).getByRole('button', { name: 'Delete' }).click();
 			await expect(dialog.getByText('There are no sessions.')).toBeVisible({ timeout: 30000 });
 			await closeManager(app);
 		});

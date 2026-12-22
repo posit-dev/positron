@@ -25,7 +25,7 @@ describe('Suspend actions', () => {
 			foregroundSession: stubInterface<ILanguageRuntimeSession>({
 				sessionId: 'r-1',
 				getRuntimeState: () => RuntimeState.Idle,
-				dynState: { sessionName: 'R 4.5' } as ILanguageRuntimeSession['dynState'],
+				dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ sessionName: 'R 4.5' }),
 				checkSuspend: vi.fn(async () => { throw error; }),
 			}),
 		})
@@ -51,7 +51,7 @@ describe('Suspend actions, without space for the session', () => {
 			foregroundSession: stubInterface<ILanguageRuntimeSession>({
 				sessionId: 'r-1',
 				getRuntimeState: () => RuntimeState.Idle,
-				dynState: { sessionName: 'R 4.5' } as ILanguageRuntimeSession['dynState'],
+				dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ sessionName: 'R 4.5' }),
 				checkSuspend: vi.fn(async () => ({
 					blockers: [{ kind: 'disk_full', message: 'The session needs about 2000 bytes' }],
 					estimate_bytes: 2048,
@@ -82,7 +82,7 @@ describe('Suspend actions, without space in the suspend cache', () => {
 			foregroundSession: stubInterface<ILanguageRuntimeSession>({
 				sessionId: 'r-1',
 				getRuntimeState: () => RuntimeState.Idle,
-				dynState: { sessionName: 'R 4.5' } as ILanguageRuntimeSession['dynState'],
+				dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ sessionName: 'R 4.5' }),
 				checkSuspend: vi.fn(async () => ({
 					blockers: [{ kind: 'cache_full', message: 'The session needs about 8000 bytes' }],
 					estimate_bytes: 8000,
@@ -115,7 +115,7 @@ describe('Suspending sessions for a supervisor restart', () => {
 		return stubInterface<ILanguageRuntimeSession>({
 			sessionId,
 			getRuntimeState: () => RuntimeState.Idle,
-			dynState: { sessionName: sessionId } as ILanguageRuntimeSession['dynState'],
+			dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ sessionName: sessionId }),
 			checkSuspend: async () => ({ blockers: [], estimate_bytes: estimate, object_count: objects }),
 			onDidChangeSuspendProgress: progress.get(sessionId)!.event,
 		});
@@ -132,7 +132,7 @@ describe('Suspending sessions for a supervisor restart', () => {
 			getStoreInfo: async () => ({ usedBytes: 0, maxBytes: 0, freeDiskBytes: freeDiskBytes.value, diskSource: '/dev/sda1', diskQuota: false }),
 		})
 		.stub(IDialogService, { confirm })
-		.stub(IProgressService, { withProgress } as Partial<IProgressService>)
+		.stub(IProgressService, { withProgress: withProgress as IProgressService['withProgress'] })
 		.build();
 	const run = () => ctx.instantiationService.invokeFunction(accessor =>
 		CommandsRegistry.getCommand('workbench.action.language.runtime.suspendForSupervisorRestart')!.handler(accessor));

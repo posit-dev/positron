@@ -2059,22 +2059,26 @@ describe('RuntimeStartupService - suspended sessions', () => {
 		function storeRecords(...records: Partial<IRuntimeSuspendedSessionInfo>[]) {
 			const runtimeMetadata = createTestLanguageRuntimeMetadata(
 				ctx.instantiationService, ctx.disposables, LanguageRuntimeSessionLocation.Workspace);
-			const listSuspendedSessions = vi.fn(async () => records.map(record => ({
+			const listSuspendedSessions = vi.fn(async () => records.map((record): IRuntimeSuspendedSessionInfo => ({
+				sessionId: record.sessionId!,
 				sessionName: 'console',
+				languageId: runtimeMetadata.languageId,
 				state: 'suspended',
 				reason: 'host',
 				inCurrentWorkspace: true,
+				skipped: [],
 				runtimeMetadata,
 				...record,
 				sessionMetadata: {
-					sessionId: record.sessionId,
+					sessionId: record.sessionId!,
 					sessionMode: LanguageRuntimeSessionMode.Console,
+					notebookUri: undefined,
 					createdTimestamp: 0,
 					startReason: 'test',
 					owner: 'user',
 					...record.sessionMetadata,
 				},
-			}) as IRuntimeSuspendedSessionInfo));
+			})));
 			ctx.instantiationService.stub(IRuntimeSuspendStoreService, { listSuspendedSessions });
 			vi.spyOn(TestRuntimeSessionManager.instance, 'restoreSession').mockImplementation(async (runtime, sessionMetadata) =>
 				ctx.disposables.add(new SuspendableTestSession(sessionMetadata, runtime, true)));
@@ -2100,7 +2104,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 				storeRecords(
 					{ sessionId: saved },
 					{ sessionId: 'unsaved' },
-					{ sessionId: 'notebook', sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Notebook, notebookUri: URI.file('/project/notebook.ipynb') } as IRuntimeSessionMetadata },
+					{ sessionId: 'notebook', sessionMetadata: stubInterface<IRuntimeSessionMetadata>({ sessionMode: LanguageRuntimeSessionMode.Notebook, notebookUri: URI.file('/project/notebook.ipynb') }) },
 				);
 				const resumeSession = vi.spyOn(ctx.get(IRuntimeSessionService), 'resumeSession');
 
@@ -2157,7 +2161,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			storeRecords(
 				{ sessionId: 'user', reason: 'user' },
 				{ sessionId: 'idle', reason: 'idle' },
-				{ sessionId: 'notebook', sessionMetadata: { sessionMode: LanguageRuntimeSessionMode.Notebook, notebookUri: URI.file('/project/notebook.ipynb') } as IRuntimeSessionMetadata },
+				{ sessionId: 'notebook', sessionMetadata: stubInterface<IRuntimeSessionMetadata>({ sessionMode: LanguageRuntimeSessionMode.Notebook, notebookUri: URI.file('/project/notebook.ipynb') }) },
 			);
 
 			const { discovered } = openFolder();

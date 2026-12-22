@@ -108,7 +108,7 @@ test.describe('Sessions: Suspend', {
 		await sessions.restart(session.id);
 
 		await variables.expectVariableToNotExist('x');
-		await console.executeCode('Python', "print('x' in globals())");
+		await console.executeCode('Python', 'print("x" in globals())');
 		await console.waitForConsoleContents('False');
 	});
 
@@ -122,7 +122,7 @@ test.describe('Sessions: Suspend', {
 
 		await variables.expectVariableToBe('x', '42');
 		await variables.expectVariableToNotExist('f');
-		await console.executeCode('Python', "print('f' in globals())");
+		await console.executeCode('Python', 'print("f" in globals())');
 		await console.waitForConsoleContents('False');
 	});
 
