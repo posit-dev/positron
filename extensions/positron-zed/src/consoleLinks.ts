@@ -27,8 +27,7 @@ export interface FileLocation {
 const FILE_LOCATION = /(?<=^|[\s"'(])(?<path>(?:[A-Za-z]:\\|\/)[^\s:"')]+):(?<line>\d+)(?::(?<column>\d+))?/g;
 
 /**
- * Finds the file locations in a line of text. This module does not import `vscode`, so it
- * can be unit tested.
+ * Finds the file locations in a line of text.
  *
  * @param text The line of text.
  * @returns The file locations, in order.

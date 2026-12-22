@@ -22,7 +22,6 @@
 		{ "path": "./extensions/positron-proxy/tsconfig.vitest.json" },
 		{ "path": "./extensions/positron-r/tsconfig.vitest.json" },
 		{ "path": "./extensions/positron-run-app/tsconfig.vitest.json" },
-		{ "path": "./extensions/positron-supervisor/tsconfig.vitest.json" },
-		{ "path": "./extensions/positron-zed/tsconfig.vitest.json" }
+		{ "path": "./extensions/positron-supervisor/tsconfig.vitest.json" }
 	]
 }
