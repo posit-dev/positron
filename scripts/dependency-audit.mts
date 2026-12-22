@@ -24,7 +24,9 @@
 //                report shows what the security team sees in Snyk. Needs the
 //                snyk CLI on PATH and SNYK_TOKEN in the environment.
 //   --verify:    only check that pnpm-lock.yaml changes no frozen project
-//                compared with BEFORE_LOCKFILE. Exits 1 if it does.
+//                compared with BEFORE_LOCKFILE. Exits 1 if it does. Prints the
+//                listed projects that changed on stdout, one per line. The
+//                weekly workflow selects the e2e tags of its PR from them.
 //   --manifests: project list to read.
 //
 // Run from the repo root, with pnpm on PATH. No install is necessary. Exits 0
@@ -274,12 +276,15 @@ function main(): void {
 		printReport(projects, values);
 		return;
 	}
-	const { frozen } = compareLockfiles(parseLockfile(readFileSync(values.verify, 'utf8')), lockfile, new Set(projects));
+	const { frozen, owned } = compareLockfiles(parseLockfile(readFileSync(values.verify, 'utf8')), lockfile, new Set(projects));
 	if (frozen.length > 0) {
 		const details = frozen.map(({ project, packages }) => `  ${project}: ${packages.slice(0, 10).join(', ')}`);
 		throw new Error(`${LOCKFILE} changes frozen projects:\n${details.join('\n')}`);
 	}
-	console.log(`${LOCKFILE} changes no frozen project.`);
+	console.error(`${LOCKFILE} changes no frozen project.`);
+	for (const project of owned) {
+		console.log(project);
+	}
 }
 
 try {

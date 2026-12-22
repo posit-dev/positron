@@ -129,12 +129,13 @@ test('an update that only an owned project uses changes no frozen project', () =
 	assert.deepEqual(compareAfter(
 		['@scope/direct@1.0.0', '@scope/direct@1.1.0'],
 		['version: 1.0.0(middle@1.0.0)', 'version: 1.1.0(middle@1.0.0)'],
-	), { frozen: [], direct: ['extensions/ours: @scope/direct 1.0.0 -> 1.1.0'] });
+	), { frozen: [], owned: ['extensions/ours'], direct: ['extensions/ours: @scope/direct 1.0.0 -> 1.1.0'] });
 });
 
 test('an update of a shared transitive package changes a frozen project', () => {
 	assert.deepEqual(compareAfter(['shared@1.0.0', 'shared@1.0.1'], ['shared: 1.0.0', 'shared: 1.0.1']), {
 		frozen: [{ project: 'extensions/upstream', packages: ['middle@1.0.0', 'shared@1.0.0', 'shared@1.0.1'] }],
+		owned: ['extensions/ours'],
 		direct: [],
 	});
 });
@@ -146,6 +147,10 @@ test('a new integrity hash for the same version changes a frozen project', () =>
 
 test('a change of the workspace settings is reported', () => {
 	assert.deepEqual(compareAfter(['a>b: ^1.0.0', 'a>b: ^2.0.0']).frozen, [{ project: '(workspace settings)', packages: [] }]);
+});
+
+test('an unchanged lockfile reports no changes', () => {
+	assert.deepEqual(compareAfter(), { frozen: [], owned: [], direct: [] });
 });
 
 test('a missing frozen project is reported', () => {

@@ -46,6 +46,8 @@ export interface Lockfile {
 export interface LockfileChanges {
 	/** Projects that must not change but did, with the packages that moved. */
 	frozen: { project: string; packages: string[] }[];
+	/** Owned projects that resolve to different packages, direct or transitive. */
+	owned: string[];
 	/** Changed direct dependencies of the owned projects. */
 	direct: string[];
 }
@@ -228,6 +230,7 @@ function describeProject(lockfile: Lockfile, project: string): Map<string, strin
  */
 export function compareLockfiles(before: Lockfile, after: Lockfile, owned: ReadonlySet<string>): LockfileChanges {
 	const frozen: LockfileChanges['frozen'] = [];
+	const changedOwned: string[] = [];
 	const direct: string[] = [];
 	if (before.header !== after.header) {
 		frozen.push({ project: '(workspace settings)', packages: [] });
@@ -239,24 +242,26 @@ export function compareLockfiles(before: Lockfile, after: Lockfile, owned: Reado
 			frozen.push({ project, packages: [] });
 			continue;
 		}
+		const oldDescription = describeProject(before, project);
+		const newDescription = describeProject(after, project);
+		const packages = [...new Set([...oldDescription.keys(), ...newDescription.keys()])]
+			.filter(key => oldDescription.get(key) !== newDescription.get(key));
+		if (packages.length === 0) {
+			continue;
+		}
 		if (owned.has(project)) {
+			changedOwned.push(project);
 			for (const [name, { version }] of newImporter.dependencies) {
 				const oldVersion = oldImporter.dependencies.get(name)?.version;
 				if (oldVersion && packageKey(oldVersion) !== packageKey(version)) {
 					direct.push(`${project}: ${name} ${packageKey(oldVersion)} -> ${packageKey(version)}`);
 				}
 			}
-			continue;
-		}
-		const oldDescription = describeProject(before, project);
-		const newDescription = describeProject(after, project);
-		const packages = [...new Set([...oldDescription.keys(), ...newDescription.keys()])]
-			.filter(key => oldDescription.get(key) !== newDescription.get(key));
-		if (packages.length > 0) {
+		} else {
 			frozen.push({ project, packages });
 		}
 	}
-	return { frozen, direct };
+	return { frozen, owned: changedOwned, direct };
 }
 
 /**
