@@ -18,7 +18,8 @@
 		"Other"
 	],
 	"extensionKind": [
-		"ui"
+		"ui",
+		"workspace"
 	],
 	"capabilities": {
 		"virtualWorkspaces": true,
