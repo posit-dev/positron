@@ -235,7 +235,7 @@ suite('Conda Package Manager', () => {
         const found = {
             ok: true,
             status: 200,
-            json: () => Promise.resolve({ distributions: [{ attrs: { subdir: 'noarch' } }] }),
+            json: () => Promise.resolve({ distributions: [{ attrs: { subdir: 'noarch' }, labels: ['main'] }] }),
         } as Response;
 
         setup(() => {

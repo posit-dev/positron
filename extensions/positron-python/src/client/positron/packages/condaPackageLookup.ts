@@ -100,8 +100,8 @@ export function resetCondaLookupCacheForTests(): void {
 }
 
 /**
- * Whether one of the channels has a package with this exact name for the
- * configured platforms.
+ * Whether one of the channels has a package with this exact name that conda can
+ * install on the configured platforms.
  *
  * Throws when the answer is unknown: a request failed, or a channel cannot be
  * checked. Callers must be able to tell "missing" from "unknown".
@@ -147,31 +147,47 @@ async function existsInChannel(owner: string, packageName: string, subdirs: read
     return exists;
 }
 
+/** A package file, as anaconda.org lists it. */
+interface CondaFile {
+    attrs?: { subdir?: string };
+    labels?: string[];
+}
+
+/**
+ * Whether conda can install this file. A channel serves only the files with the
+ * `main` label, and leaves out those that are also marked as `broken`.
+ */
+function isInstallable(file: CondaFile, subdirs: readonly string[]): boolean {
+    const subdir = file.attrs?.subdir;
+    const labels = file.labels ?? [];
+    return subdir !== undefined && subdirs.includes(subdir) && labels.includes('main') && !labels.includes('broken');
+}
+
 async function requestExists(owner: string, packageName: string, subdirs: readonly string[]): Promise<boolean> {
     const path = `${encodeURIComponent(owner)}/${encodeURIComponent(packageName)}`;
 
     // The latest release answers almost every lookup, and it is small and fast.
-    const release = await getJson<{ distributions?: { attrs?: { subdir?: string } }[] }>(`release/${path}/latest`);
+    const release = await getJson<{ distributions?: CondaFile[] }>(`release/${path}/latest`);
     if (!release) {
         return false;
     }
     if (!Array.isArray(release.distributions)) {
         throw new Error(`Unexpected response from anaconda.org for '${packageName}'.`);
     }
-    if (release.distributions.some((file) => file.attrs?.subdir && subdirs.includes(file.attrs.subdir))) {
+    if (release.distributions.some((file) => isInstallable(file, subdirs))) {
         return true;
     }
 
-    // An older release can still support the platform. The package details cover
-    // all releases, but are slow and large (up to 0.5 MB compressed).
-    const details = await getJson<{ conda_platforms?: string[] }>(`package/${path}`);
+    // An older release can still be installable. The package details cover all
+    // releases, but are slow and large (up to 0.5 MB compressed).
+    const details = await getJson<{ files?: CondaFile[] }>(`package/${path}`);
     if (!details) {
         return false;
     }
-    if (!Array.isArray(details.conda_platforms)) {
+    if (!Array.isArray(details.files)) {
         throw new Error(`Unexpected response from anaconda.org for '${packageName}'.`);
     }
-    return details.conda_platforms.some((platform) => subdirs.includes(platform));
+    return details.files.some((file) => isInstallable(file, subdirs));
 }
 
 /** Gets JSON from the anaconda.org API. Returns undefined for a 404, and throws for any other failure. */

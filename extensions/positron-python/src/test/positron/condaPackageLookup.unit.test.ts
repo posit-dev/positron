@@ -60,9 +60,13 @@ suite('condaPackageExists', () => {
         return { ok: false, status } as Response;
     }
 
-    /** The latest release of a package, with one file per platform. */
+    function file(subdir: string, labels: string[] = ['main']) {
+        return { attrs: { subdir }, labels };
+    }
+
+    /** The latest release of a package, with one installable file per platform. */
     function release(...platforms: string[]): Response {
-        return jsonResponse({ distributions: platforms.map((subdir) => ({ attrs: { subdir } })) });
+        return jsonResponse({ distributions: platforms.map((subdir) => file(subdir)) });
     }
 
     function requestedPaths(): string[] {
@@ -107,7 +111,7 @@ suite('condaPackageExists', () => {
 
     test('accepts a package when only an older release supports the platform', async () => {
         fetchStub.onFirstCall().resolves(release('linux-64'));
-        fetchStub.onSecondCall().resolves(jsonResponse({ conda_platforms: ['linux-64', 'win-64'] }));
+        fetchStub.onSecondCall().resolves(jsonResponse({ files: [file('linux-64'), file('win-64')] }));
 
         expect(await condaPackageExists('tensorflow', forge)).to.be.true;
         expect(requestedPaths()).to.deep.equal([
@@ -118,11 +122,33 @@ suite('condaPackageExists', () => {
 
     test('rejects a package that no release provides for the platform, and caches it', async () => {
         fetchStub.onFirstCall().resolves(release('linux-64', 'osx-arm64'));
-        fetchStub.onSecondCall().resolves(jsonResponse({ conda_platforms: ['linux-64', 'osx-arm64'] }));
+        fetchStub.onSecondCall().resolves(jsonResponse({ files: [file('linux-64'), file('osx-arm64')] }));
 
         expect(await condaPackageExists('uvloop', forge)).to.be.false;
         expect(await condaPackageExists('uvloop', forge)).to.be.false;
         expect(fetchStub.callCount).to.equal(2);
+    });
+
+    // On conda-forge, the only `redis` file is broken, and conda cannot install it.
+    [
+        { reason: 'is marked as broken', labels: ['main', 'broken'] },
+        { reason: 'is not in the main label', labels: ['dev'] },
+    ].forEach(({ reason, labels }) =>
+        test(`rejects a package when its only file for the platform ${reason}`, async () => {
+            const files = [file('noarch', labels), file('linux-64')];
+            fetchStub.onFirstCall().resolves(jsonResponse({ distributions: files }));
+            fetchStub.onSecondCall().resolves(jsonResponse({ files }));
+
+            expect(await condaPackageExists('redis', forge)).to.be.false;
+        }),
+    );
+
+    test('accepts a package when only the latest release is broken', async () => {
+        const broken = file('win-64', ['main', 'broken']);
+        fetchStub.onFirstCall().resolves(jsonResponse({ distributions: [broken] }));
+        fetchStub.onSecondCall().resolves(jsonResponse({ files: [file('win-64'), broken] }));
+
+        expect(await condaPackageExists('numpy', forge)).to.be.true;
     });
 
     test('returns false for a 404 and caches it', async () => {
