@@ -267,6 +267,19 @@ suite('Conda Package Manager', () => {
             assert.deepStrictEqual(versions, ['2.1.0', '2.0.0', '1.9.3']);
         });
 
+        test('searchPackages returns an empty list when conda finds no packages', async () => {
+            execStub.resolves({
+                stdout: JSON.stringify({
+                    error: 'PackagesNotFoundError: The following packages are not available',
+                    exception_name: 'PackagesNotFoundError',
+                }),
+            });
+
+            const packages = await condaPackageManager.searchPackages('nothing', cancellationToken);
+
+            assert.deepStrictEqual(packages, []);
+        });
+
         test('searchPackages returns an empty list for invalid output', async () => {
             execStub.resolves({ stdout: JSON.stringify({ numpy: [{ version: '1.0', timestamp: 'bad' }] }) });
 

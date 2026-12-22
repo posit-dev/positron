@@ -9,6 +9,7 @@ import { IProcessServiceFactory } from '../../common/process/types';
 import { ITerminalServiceFactory } from '../../common/terminal/types';
 import { IComponentAdapter, ICondaService } from '../../interpreter/contracts';
 import { IServiceContainer } from '../../ioc/types';
+import { traceWarn } from '../../logging';
 import { IPackageManager, MessageEmitter, PackageSession } from './types';
 import { classifyPackages, KernelPackageEntry } from './bundledPackages';
 
@@ -31,6 +32,16 @@ function parseCondaSearchResult(jsonString: string): CondaSearchResult {
         throw new Error('Expected conda search result to be an object');
     }
 
+    // On failure, conda prints an error object instead of the search result.
+    const { exception_name: exceptionName, error } = parsed as Record<string, unknown>;
+    if (typeof exceptionName === 'string') {
+        if (exceptionName === 'PackagesNotFoundError') {
+            // No packages match the search.
+            return {};
+        }
+        throw new Error(`conda search failed: ${typeof error === 'string' ? error : exceptionName}`);
+    }
+
     const result: CondaSearchResult = {};
     for (const [name, packages] of Object.entries(parsed)) {
         if (!Array.isArray(packages)) {
@@ -43,6 +54,11 @@ function parseCondaSearchResult(jsonString: string): CondaSearchResult {
             const { version, timestamp } = pkg as Record<string, unknown>;
             if (typeof version !== 'string') {
                 throw new Error(`Expected version at ${name}[${index}] to be a string`);
+            }
+            // Some old builds (for example on conda-forge) have no timestamp.
+            // Use 0 so that they sort as the oldest builds.
+            if (timestamp === undefined) {
+                return { version, timestamp: 0 };
             }
             if (typeof timestamp !== 'number') {
                 throw new Error(`Expected timestamp at ${name}[${index}] to be a number`);
@@ -174,6 +190,7 @@ export class CondaPackageManager implements IPackageManager {
                 throw e;
             }
             // Return empty array if search fails (e.g., no matches)
+            traceWarn(`Conda package search for "${query}" failed: ${e}`);
             return [];
         }
     }
@@ -203,6 +220,7 @@ export class CondaPackageManager implements IPackageManager {
             if (e instanceof vscode.CancellationError) {
                 throw e;
             }
+            traceWarn(`Conda version search for "${name}" failed: ${e}`);
             return [];
         }
     }
