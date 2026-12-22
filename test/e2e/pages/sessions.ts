@@ -4,7 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import test, { expect, Locator, Page } from '@playwright/test';
-import { Code, QuickAccess, Console, ContextMenu, Modals } from '../infra';
+import { Code, QuickAccess, Console, Modals } from '../infra';
 import { OnlyDeprioritizedRowsError, QuickInput } from './quickInput';
 import { STARTUP_MESSAGING_SELECTOR, STARTUP_MESSAGING_TIMEOUT } from './utils/startupMessaging.js';
 import { BasePythonVersions } from '../utils/basePythonVersions';
@@ -84,7 +84,7 @@ export class Sessions {
 	private consoleInstance = (sessionId: string) => this.page.getByTestId(`console-${sessionId}`);
 	private get outputChannel() { return this.page.getByRole('combobox'); }
 
-	constructor(private code: Code, private quickaccess: QuickAccess, private quickinput: QuickInput, private console: Console, private contextMenu: ContextMenu, private modals: Modals) { }
+	constructor(private code: Code, private quickaccess: QuickAccess, private quickinput: QuickInput, private console: Console, private modals: Modals) { }
 
 	// -- Actions --
 
@@ -1087,11 +1087,8 @@ export class Sessions {
 			await this.console.focus();
 			const sessionTab = this.getSessionTab(sessionId);
 
-			await this.contextMenu.triggerAndClick({
-				menuTrigger: sessionTab,
-				menuTriggerButton: 'right',
-				menuItemLabel: 'Delete'
-			});
+			await sessionTab.click({ button: 'right' });
+			await this.deleteMenuItem.click();
 		});
 	}
 

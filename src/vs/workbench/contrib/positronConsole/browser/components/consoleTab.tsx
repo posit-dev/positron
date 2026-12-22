@@ -18,8 +18,9 @@ import { IConfigurationChangeEvent } from '../../../../../platform/configuration
 import { ConsoleSessionStatusIcon } from './consoleSessionStatusIcon.js';
 import { usePositronConsoleContext } from '../positronConsoleContext.js';
 import { IPositronConsoleInstance, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
-import { IAction, Separator } from '../../../../../base/common/actions.js';
-import { AnchorAlignment, AnchorAxisAlignment } from '../../../../../base/browser/ui/contextview/contextview.js';
+import { CustomContextMenuEntry, showCustomContextMenu } from '../../../../browser/positronComponents/customContextMenu/customContextMenu.js';
+import { CustomContextMenuItem } from '../../../../browser/positronComponents/customContextMenu/customContextMenuItem.js';
+import { CustomContextMenuSeparator } from '../../../../browser/positronComponents/customContextMenu/customContextMenuSeparator.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { LanguageRuntimeSessionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
@@ -28,7 +29,7 @@ import { RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COM
 import { getFittedSessionName, getSessionDisplayName } from '../../common/sessionDisplayUtils.js';
 import { ResourceUsageGraph } from './resourceUsageGraph.js';
 import { ResourceUsageStats } from './resourceUsageStats.js';
-import { formatCompactMemory } from '../../../../../platform/positronMemoryUsage/common/positronMemoryUsage.js';
+import { ResourceUsageSuspended } from './resourceUsageSuspended.js';
 import { useResourceUsageHistory } from './useResourceUsageHistory.js';
 import { consoleHideTabsTitle, IConsoleTabsCommandOptions, PositronConsoleTabsCommandId } from '../../common/positronConsoleTabsCommands.js';
 
@@ -101,6 +102,7 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 	const [fittedSessionName, setFittedSessionName] = useState(sessionDisplayName);
 	const [mouseInside, setMouseInside] = useState(false);
 	const [suspendedMemoryBytes, setSuspendedMemoryBytes] = useState<number>();
+	const [wasSuspended, setWasSuspended] = useState(false);
 	const unreadExecutionCount = useObservedValue(positronConsoleInstance.unreadExecutionCount);
 	const [showResourceMonitor, setShowResourceMonitor] = useState(() =>
 		services.configurationService.getValue<boolean>('console.showResourceMonitor') ?? true
@@ -181,6 +183,7 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 			setSuspendedMemoryBytes(undefined);
 			return;
 		}
+		setWasSuspended(true);
 		const store = services.runtimeSuspendStoreService;
 		let disposed = false;
 		const refresh = async () => {
@@ -354,87 +357,64 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 	 * Shows the context menu when a user right-clicks on a console instance tab.
 	 * @param x The x coordinate of the mouse event.
 	 * @param y The y coordinate of the mouse event.
-	 * @returns A promise that resolves when the context menu is shown.
 	 */
-	const showContextMenu = async (x: number, y: number): Promise<void> => {
-		// The actions that are built below.
-		const actions: IAction[] = [];
+	const showContextMenu = (x: number, y: number) => {
+		const entries: CustomContextMenuEntry[] = [];
 
 		// Notebook consoles are named after their notebook and can't be renamed.
 		if (!isNotebookConsole) {
-			// Add the rename action
-			actions.push({
-				id: 'workbench.action.positronConsole.renameConsoleSession',
+			entries.push(new CustomContextMenuItem({
+				icon: 'edit',
 				label: localize('positron.console.renameInstance', "Rename..."),
-				tooltip: '',
-				class: undefined,
-				enabled: true,
-				run: () => showRenameInputField()
-			});
+				onSelected: () => showRenameInputField()
+			}));
 		}
 
 		// Add the suspend or resume action
 		const session = services.runtimeSessionService.getSession(positronConsoleInstance.sessionId);
 		if (session?.checkSuspend &&
 			services.configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) === true) {
-			const suspended = consoleState === PositronConsoleState.Suspended;
-			actions.push({
-				id: suspended ? RESUME_SESSION_COMMAND_ID : SUSPEND_SESSION_COMMAND_ID,
+			entries.push(new CustomContextMenuItem({
+				icon: suspended ? 'play' : 'debug-pause',
 				label: suspended ?
 					localize('positron.console.resumeInstance', "Resume") :
 					localize('positron.console.suspendInstance', "Suspend"),
-				tooltip: '',
-				class: undefined,
-				enabled: suspended || consoleState === PositronConsoleState.Ready,
-				run: () => services.commandService.executeCommand(
+				disabled: !suspended && consoleState !== PositronConsoleState.Ready,
+				onSelected: () => services.commandService.executeCommand(
 					suspended ? RESUME_SESSION_COMMAND_ID : SUSPEND_SESSION_COMMAND_ID, positronConsoleInstance.sessionId)
-			});
+			}));
 		}
 
 		// Add the delete action
-		actions.push({
-			id: 'workbench.action.positronConsole.deleteConsoleSession',
+		entries.push(new CustomContextMenuItem({
+			icon: 'trash',
 			label: localize('positron.console.deleteInstance', "Delete"),
-			tooltip: '',
-			class: undefined,
-			enabled: !deleteDisabled,
-			run: () => deleteSession()
-		});
+			disabled: deleteDisabled,
+			onSelected: () => deleteSession()
+		}));
 
 		// Add the show resource monitor toggle action
-		actions.push({
-			id: 'workbench.action.positronConsole.toggleShowResourceMonitor',
+		entries.push(new CustomContextMenuItem({
 			label: localize('positron.console.showResourceMonitor', "Show Resource Monitor"),
-			tooltip: '',
-			class: undefined,
-			enabled: true,
 			checked: showResourceMonitor,
-			run: () => {
-				services.configurationService.updateValue(
-					'console.showResourceMonitor',
-					!showResourceMonitor
-				);
-			}
-		});
+			onSelected: () => services.configurationService.updateValue('console.showResourceMonitor', !showResourceMonitor)
+		}));
 
-		actions.push(new Separator());
+		entries.push(new CustomContextMenuSeparator());
 
 		// Add the hide tabs action
-		actions.push({
-			id: PositronConsoleTabsCommandId.HideTabs,
+		entries.push(new CustomContextMenuItem({
 			label: consoleHideTabsTitle,
-			tooltip: '',
-			class: undefined,
-			enabled: true,
-			run: () => services.commandService.executeCommand(PositronConsoleTabsCommandId.HideTabs, { focusConsole: true } satisfies IConsoleTabsCommandOptions)
-		});
+			onSelected: () => services.commandService.executeCommand(PositronConsoleTabsCommandId.HideTabs, { focusConsole: true } satisfies IConsoleTabsCommandOptions)
+		}));
 
 		// Show the context menu.
-		services.contextMenuService.showContextMenu({
-			getActions: () => actions,
-			getAnchor: () => ({ x, y }),
-			anchorAlignment: AnchorAlignment.LEFT,
-			anchorAxisAlignment: AnchorAxisAlignment.VERTICAL
+		showCustomContextMenu({
+			anchorElement: tabRef.current!,
+			anchorPoint: { clientX: x, clientY: y },
+			popupPosition: 'auto',
+			popupAlignment: 'left',
+			entries
 		});
 	};
 
@@ -676,46 +656,30 @@ export const ConsoleTab = ({ positronConsoleInstance, width, hideSessionName, ho
 				)}
 			</div>
 
-			{/* Resource usage section */}
-			{isActiveTab && // Only show resource usage for the active tab
-				showResourceMonitor && // Only show resource usage if enabled in settings
-				resourceUsageHistory.length > 0 && // Only show resource usage if we have data
-				consoleState !== PositronConsoleState.Exited && // Only show resource usage if the console is not exited
-				!suspended && // A suspended session has no process
-				(
+			{/* Resource usage section, shown for the active tab if enabled in settings */}
+			{isActiveTab && showResourceMonitor && consoleState !== PositronConsoleState.Exited && (
+				suspended || (wasSuspended && !latestResourceUsage) ? (
+					<div className='resource-usage-section'>
+						<ResourceUsageSuspended
+							height={RESOURCE_GRAPH_HEIGHT}
+							memoryBytes={suspendedMemoryBytes}
+							resuming={!suspended}
+							width={graphWidth}
+						/>
+					</div>
+				) : latestResourceUsage && (
 					<div className='resource-usage-section'>
 						<ResourceUsageGraph
 							data={resourceUsageHistory}
 							height={RESOURCE_GRAPH_HEIGHT}
 							width={graphWidth}
 						/>
-						{latestResourceUsage && (
-							<ResourceUsageStats
-								cpuPercent={latestResourceUsage.cpu_percent}
-								memoryBytes={latestResourceUsage.memory_bytes}
-							/>
-						)}
+						<ResourceUsageStats
+							cpuPercent={latestResourceUsage.cpu_percent}
+							memoryBytes={latestResourceUsage.memory_bytes}
+						/>
 					</div>
-				)}
-
-			{/* Suspended badge, in place of resource usage */}
-			{isActiveTab && showResourceMonitor && suspended && (
-				<div className='resource-usage-section'>
-					{suspendedMemoryBytes ? (
-						<>
-							<span className='suspended-badge suspended-badge--wide'>
-								{localize('positron.console.tab.suspendedWithSize', "Suspended ({0})", formatCompactMemory(suspendedMemoryBytes))}
-							</span>
-							<span className='suspended-badge suspended-badge--narrow'>
-								{formatCompactMemory(suspendedMemoryBytes)}
-							</span>
-						</>
-					) : (
-						<span className='suspended-badge'>
-							{localize('positron.console.tab.suspended', "Suspended")}
-						</span>
-					)}
-				</div>
+				)
 			)}
 		</div>
 	);

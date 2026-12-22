@@ -1,10 +1,16 @@
 /*---------------------------------------------------------------------------------------------
- *  Copyright (C) 2025 Posit Software, PBC. All rights reserved.
+ *  Copyright (C) 2025-2026 Posit Software, PBC. All rights reserved.
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
 .animate-spin {
 	animation: runtime-spin 1.5s linear infinite;
+}
+
+/* Match the size and line weight of the other status icons, which leave a margin in the 16px box. */
+.runtime-status-suspended {
+	transform: scale(0.8);
+	-webkit-text-stroke: 1px currentColor;
 }
 
 @keyframes runtime-spin {

@@ -239,32 +239,42 @@
 	}
 }
 
-/* Suspended badge */
-.tab-button .suspended-badge {
-	display: inline-block;
-	font-size: 11px;
-	font-variant-caps: all-small-caps;
-	letter-spacing: 0.5px;
-	line-height: 1;
-	/* Trim to the small caps' height so the text centers in the border */
-	text-box: trim-both ex alphabetic;
-	white-space: nowrap;
-	color: var(--vscode-descriptionForeground);
-	border: 1px solid var(--vscode-descriptionForeground);
-	border-radius: 3px;
-	padding: 3px 4px;
+/*
+ * Shaded stand-in for the graph of a suspended session. The line at the bottom
+ * sits where the graph draws an idle session's line.
+ */
+.tab-button .resource-usage-suspended-graph {
+	position: relative;
 }
 
-.tab-button .suspended-badge--narrow {
-	display: none;
+.tab-button .resource-usage-suspended-graph::before {
+	content: '';
+	position: absolute;
+	inset: 2px 0;
+	opacity: 0.2;
+	background: repeating-linear-gradient(
+		135deg,
+		var(--vscode-charts-lines, var(--vscode-foreground)) 0 2px,
+		transparent 2px 6px
+	);
 }
 
-/* Show only the size when there is no room for the label */
-@container (max-width: 130px) {
-	.tab-button .suspended-badge--wide {
+.tab-button .resource-usage-suspended-graph::after {
+	content: '';
+	position: absolute;
+	inset: auto 0 1.25px;
+	height: 1.5px;
+	background: var(--vscode-charts-lines, var(--vscode-foreground));
+}
+
+.tab-button .resource-usage-suspended-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* Show only the label when there is no room for the size too */
+@container (max-width: 115px) {
+	.tab-button .resource-usage-suspended-memory {
 		display: none;
-	}
-	.tab-button .suspended-badge--narrow {
-		display: inline-block;
 	}
 }

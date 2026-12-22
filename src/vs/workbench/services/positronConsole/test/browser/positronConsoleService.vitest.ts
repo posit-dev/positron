@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Event } from '../../../../../base/common/event.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
@@ -18,6 +19,7 @@ import { PositronConsoleService } from '../../browser/positronConsoleService.js'
 import { RuntimeItemPendingInput } from '../../browser/classes/runtimeItemPendingInput.js';
 import { IViewDescriptorService, ViewContainer, ViewContainerLocation } from '../../../../common/views.js';
 import { IViewsService } from '../../../views/common/viewsService.js';
+import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreService } from '../../../runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import type { IInputBoundary } from '../../../../../editor/common/languages.js';
@@ -142,6 +144,63 @@ describe('PositronConsoleService', () => {
 			vi.spyOn(ctx.get(IRuntimeSessionService), 'deleteSession').mockResolvedValue(false);
 
 			expect(await consoleService.deleteConsole(session.sessionId)).toBe(false);
+		});
+
+		describe('of a suspended session', () => {
+			async function startSuspended() {
+				const consoleService = ctx.disposables.add(
+					ctx.instantiationService.createInstance(PositronConsoleService));
+				const { sessionId } = await startTestLanguageRuntimeSession(ctx.instantiationService, ctx.disposables);
+				const session = ctx.get(IRuntimeSessionService).getSession(sessionId)!;
+				vi.spyOn(session, 'getRuntimeState').mockReturnValue(RuntimeState.Suspended);
+				const deleteSession = vi.spyOn(ctx.get(IRuntimeSessionService), 'deleteSession').mockResolvedValue(true);
+				const confirm = vi.spyOn(ctx.get(IDialogService), 'confirm');
+				return { consoleService, session, sessionId, deleteSession, confirm };
+			}
+
+			it('keeps it when the user cancels, and asks again next time', async () => {
+				const { consoleService, sessionId, deleteSession, confirm } = await startSuspended();
+				confirm.mockResolvedValue({ confirmed: false, checkboxChecked: true });
+
+				expect(await consoleService.deleteConsole(sessionId)).toBe(false);
+				expect(await consoleService.deleteConsole(sessionId)).toBe(false);
+
+				expect(confirm).toHaveBeenCalledTimes(2);
+				expect(deleteSession).not.toHaveBeenCalled();
+			});
+
+			it('stops asking once the user confirms with Don\'t show again', async () => {
+				const { consoleService, sessionId, deleteSession, confirm } = await startSuspended();
+				confirm.mockResolvedValue({ confirmed: true, checkboxChecked: true });
+
+				expect(await consoleService.deleteConsole(sessionId)).toBe(true);
+				expect(await consoleService.deleteConsole(sessionId)).toBe(true);
+
+				expect(confirm).toHaveBeenCalledTimes(1);
+				expect(deleteSession).toHaveBeenCalledTimes(2);
+			});
+
+			it('names the session and the disk space that deleting it frees', async () => {
+				const { consoleService, session, sessionId, confirm } = await startSuspended();
+				vi.spyOn(ctx.get(IRuntimeSuspendStoreService), 'listSuspendedSessions')
+					.mockResolvedValue([stubInterface<IRuntimeSuspendedSessionInfo>({ sessionId, diskBytes: 409 * 1024 * 1024 })]);
+
+				await consoleService.deleteConsole(sessionId);
+
+				const { message, detail } = confirm.mock.calls[0][0];
+				expect({ message, detail }).toEqual({
+					message: `Delete ${session.runtimeMetadata.languageName} session '${session.dynState.sessionName}'?`,
+					detail: 'Its saved data will be permanently deleted, freeing 409MB of disk space. You can\'t undo this action.',
+				});
+			});
+
+			it('does not ask when the caller already did', async () => {
+				const { consoleService, sessionId, confirm } = await startSuspended();
+
+				expect(await consoleService.deleteConsole(sessionId, { skipConfirmation: true })).toBe(true);
+
+				expect(confirm).not.toHaveBeenCalled();
+			});
 		});
 
 		it('removes a console whose session never connected', async () => {

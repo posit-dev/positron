@@ -13,6 +13,7 @@ import { Codicon } from '../../../../../base/common/codicons.js';
 import { registerIcon } from '../../../../../platform/theme/common/iconRegistry.js';
 import { localize } from '../../../../../nls.js';
 import { asCssVariable, ColorIdentifier } from '../../../../../platform/theme/common/colorUtils.js';
+import { positronClassNames } from '../../../../../base/common/positronUtilities.js';
 import { Icon } from '../../../../../platform/positronActionBar/browser/components/icon.js';
 import { RuntimeStatus } from '../../common/sessionDisplayUtils.js';
 
@@ -71,7 +72,10 @@ export const RuntimeStatusIcon = ({ status }: RuntimeStatusIconProps) => {
 	const colorId = statusToIconColor[status];
 	const color = asCssVariable(colorId);
 	return <Icon
-		className={status === RuntimeStatus.Active ? 'animate-spin' : undefined}
+		className={positronClassNames({
+			'animate-spin': status === RuntimeStatus.Active,
+			'runtime-status-suspended': status === RuntimeStatus.Suspended,
+		})}
 		data-testid={`runtime-status-${status.toLowerCase()}`}
 		icon={icon}
 		style={{ color }}

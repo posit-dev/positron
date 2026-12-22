@@ -55,6 +55,18 @@
 	grid-template-columns: [check] 22px [icon] 0px [title] 1fr [shortcut] min-content [end];
 }
 
+/*
+ * In a menu with icons, a checkable item without its own icon shows its check in the icon
+ * column, so its label lines up with the others.
+ */
+.custom-context-menu-items:not(.no-icons) .custom-context-menu-item.checkable:not(.has-icon) {
+	grid-template-columns: [check icon] 24px [title] 1fr [shortcut] min-content [end];
+}
+
+.custom-context-menu-items:not(.no-icons) .custom-context-menu-item.checkable:not(.has-icon) .check {
+	grid-column: icon / title;
+}
+
 .custom-context-menu-item.destructive {
 	color: var(--vscode-errorForeground);
 }
@@ -90,6 +102,11 @@
 .custom-context-menu-item .icon {
 	text-align: left;
 	grid-column: icon / title;
+}
+
+/* Outranks the workbench rules that color some codicons, such as the debug ones. */
+.custom-context-menu-items .custom-context-menu-item .icon.codicon {
+	color: inherit;
 }
 
 .custom-context-menu-item .icon.icon-image {

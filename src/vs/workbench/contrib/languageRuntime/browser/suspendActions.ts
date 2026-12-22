@@ -26,7 +26,7 @@ import { confirmResumeMemory, IResumeMemoryServices } from './suspendedSessions/
 import { chooseResumeInterpreter, IMissingInterpreterServices } from './suspendedSessions/missingInterpreterModal.js';
 import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
 import { IPositronModalDialogsService } from '../../../services/positronModalDialogs/common/positronModalDialogs.js';
-import { IPositronConsoleService } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { IDeleteConsoleOptions, IPositronConsoleService } from '../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { LANGUAGE_RUNTIME_ACTION_CATEGORY } from '../common/languageRuntime.js';
 
 const category = { value: LANGUAGE_RUNTIME_ACTION_CATEGORY, original: 'Interpreter' };
@@ -464,12 +464,12 @@ registerAction2(class extends Action2 {
 			id: DELETE_SESSION_COMMAND_ID,
 			title: localize2('positron.suspend.delete', "Delete Interpreter Session"),
 			category,
-			metadata: { description: 'Delete a session; a suspended session loses its saved state', ...sessionIdArg },
+			metadata: { description: 'Delete a session; a suspended session loses its saved state, so the user is asked first unless skipConfirmation is set', ...sessionIdArg },
 		});
 	}
-	async run(accessor: ServicesAccessor, sessionId?: unknown) {
+	async run(accessor: ServicesAccessor, sessionId?: unknown, options?: IDeleteConsoleOptions) {
 		if (typeof sessionId === 'string') {
-			await accessor.get(IPositronConsoleService).deleteConsole(sessionId);
+			await accessor.get(IPositronConsoleService).deleteConsole(sessionId, options);
 		}
 	}
 });

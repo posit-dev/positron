@@ -58,6 +58,14 @@ export const enum CodeSubmissionResult {
 }
 
 /**
+ * Options for deleting a console.
+ */
+export interface IDeleteConsoleOptions {
+	/** Delete a suspended session without asking, for callers that already asked. */
+	readonly skipConfirmation?: boolean;
+}
+
+/**
  * IPositronConsoleService interface.
  */
 export interface IPositronConsoleService {
@@ -131,15 +139,17 @@ export interface IPositronConsoleService {
 	activateConsoleForSession(sessionId: string): void;
 
 	/**
-	 * Delete the session for a console, and with it the console. A provisional console whose
+	 * Delete the session for a console, and with it the console. Asks the user first when the
+	 * session is suspended, since that deletes its saved data. A provisional console whose
 	 * session never connected is removed directly. Failures are reported to the user with a
 	 * notification.
 	 *
 	 * @param sessionId The session ID of the console to delete.
+	 * @param options Options for the deletion.
 	 * @returns Whether the console was deleted. False when the deletion failed, or when the user
-	 * cancelled deleting a busy session.
+	 * cancelled deleting a busy or suspended session.
 	 */
-	deleteConsole(sessionId: string): Promise<boolean>;
+	deleteConsole(sessionId: string, options?: IDeleteConsoleOptions): Promise<boolean>;
 
 	/**
 	 * The onDidChangeConsoleWidth event.

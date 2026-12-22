@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { ThemeIcon } from '../../../../../base/common/themables.js';
 import { RuntimeItemStandard } from './runtimeItemStandard.js';
 
 /**
@@ -11,6 +12,7 @@ import { RuntimeItemStandard } from './runtimeItemStandard.js';
 export interface RuntimeItemSuspendAction {
 	readonly label: string;
 	readonly commandId: string;
+	readonly icon?: ThemeIcon;
 	readonly destructive?: boolean;
 }
 

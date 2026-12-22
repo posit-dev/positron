@@ -5,14 +5,11 @@
 
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { IAction } from '../../../../../base/common/actions.js';
 import { basename } from '../../../../../base/common/resources.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
-import { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
 import { IHoverManager } from '../../../../../platform/hover/browser/hoverManager.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
-import { IPositronConsoleService } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
+import { IPositronConsoleService, PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { IResourceUsageHistoryService } from '../../../../services/positronConsole/browser/resourceUsageHistoryService.js';
 import { ILanguageRuntimeSession, IRuntimeSessionMetadata, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -21,13 +18,31 @@ import { TestPositronConsoleInstance, TestPositronConsoleService } from '../../.
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
+import { IRuntimeSuspendedSessionInfo } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
+import { CustomContextMenuProps } from '../../../../browser/positronComponents/customContextMenu/customContextMenu.js';
+import { CustomContextMenuItem } from '../../../../browser/positronComponents/customContextMenu/customContextMenuItem.js';
 import { ConsoleTab } from '../../browser/components/consoleTab.js';
 import { PositronConsoleContextProvider } from '../../browser/positronConsoleContext.js';
+
+// The menu renders a popup into the workbench DOM; these tests are about its entries.
+const { showCustomContextMenu } = vi.hoisted(() => ({ showCustomContextMenu: vi.fn<(props: CustomContextMenuProps) => void>() }));
+vi.mock('../../../../browser/positronComponents/customContextMenu/customContextMenu.js', () => ({ showCustomContextMenu }));
+
+/** The options of the items in the menu shown last; undefined for a separator. */
+function menuItems() {
+	return showCustomContextMenu.mock.calls.at(-1)![0].entries
+		.map(entry => entry instanceof CustomContextMenuItem ? entry.options : undefined);
+}
+
+/** Selects an item of the menu shown last. */
+function selectMenuItem(label: string) {
+	return menuItems().find(item => item?.label === label)!
+		.onSelected({ altKey: false, ctrlKey: false, metaKey: false, shiftKey: false });
+}
 
 describe('ConsoleTab', () => {
 	// One container for the whole file: the workbench preset registers global
 	// extension point handlers, which can only be set once per module instance.
-	const showContextMenu = vi.fn<(delegate: IContextMenuDelegate) => void>();
 
 	// The tab takes its hover manager as a prop (the tab list owns the one the
 	// whole strip shares), so the tests hand it a fake rather than reaching
@@ -38,7 +53,6 @@ describe('ConsoleTab', () => {
 
 	const ctx = createTestContainer()
 		.withReactServices()
-		.stub(IContextMenuService, { showContextMenu })
 		.stub(IResourceUsageHistoryService, { getHistory: async () => [] })
 		.build();
 	const rtl = setupRTLRenderer(() => ctx.reactServices);
@@ -84,22 +98,17 @@ describe('ConsoleTab', () => {
 				</PositronConsoleContextProvider>
 			);
 
-			// Right-click on the tab invokes services.contextMenuService.showContextMenu,
-			// which our stub captures so we can drive the Rename action directly.
+			// Right-click on the tab shows its menu, which our mock captures so we
+			// can drive the Rename action directly.
 			await user.pointer({
 				keys: '[MouseRight]',
 				target: screen.getByRole('tab', { name: sessionName }),
 			});
 
-			const delegate = showContextMenu.mock.calls.at(-1)![0];
-			const renameAction = (delegate.getActions() as IAction[])
-				.find(a => a.id === 'workbench.action.positronConsole.renameConsoleSession');
-			expect(renameAction, 'rename action should be in the tab context menu').toBeDefined();
-
 			// Invoking the rename action flips isRenamingSession to true, which mounts
 			// the input and fires the useEffect that focuses + selects its text.
 			await act(async () => {
-				await renameAction!.run();
+				selectMenuItem('Rename...');
 			});
 
 			return user;
@@ -117,7 +126,7 @@ describe('ConsoleTab', () => {
 			const instance = addActiveConsoleInstance('test-session-1', sessionName);
 
 			await openRenameInput(instance, sessionName);
-			expect(showContextMenu).toHaveBeenCalledOnce();
+			expect(showCustomContextMenu).toHaveBeenCalledOnce();
 
 			const input = screen.getByRole('textbox') as HTMLInputElement;
 			expect(input).toHaveFocus();
@@ -437,7 +446,7 @@ describe('ConsoleTab', () => {
 			await user.keyboard('{Shift>}{F10}{/Shift}');
 			await user.keyboard('{ContextMenu}');
 
-			expect(showContextMenu).toHaveBeenCalledTimes(2);
+			expect(showCustomContextMenu).toHaveBeenCalledTimes(2);
 		});
 
 		it('has a Hide Tabs item that runs the Hide Tabs command', async () => {
@@ -445,10 +454,8 @@ describe('ConsoleTab', () => {
 			const { user, tab } = renderTab('menu-session-2', 'My Python Session');
 
 			await user.pointer({ keys: '[MouseRight]', target: tab });
-			const actions = showContextMenu.mock.calls.at(-1)![0].getActions() as IAction[];
-			const hideTabs = actions.find(action => action.label === 'Hide Tabs');
 			await act(async () => {
-				await hideTabs!.run();
+				selectMenuItem('Hide Tabs');
 			});
 
 			expect(executeCommand).toHaveBeenCalledWith('workbench.action.positronConsole.hideTabs', { focusConsole: true });
@@ -462,10 +469,16 @@ describe('ConsoleTab', () => {
 				.mockReturnValue(stubInterface<ILanguageRuntimeSession>({ checkSuspend: vi.fn() }));
 
 			await user.pointer({ keys: '[MouseRight]', target: tab });
-			const actions = showContextMenu.mock.calls.at(-1)![0].getActions() as IAction[];
-			await actions.find(action => action.label === 'Suspend')!.run();
+			selectMenuItem('Suspend');
 
-			expect(actions.map(action => action.label)).toEqual(['Rename...', 'Suspend', 'Delete', 'Show Resource Monitor', '', 'Hide Tabs']);
+			expect(menuItems().map(item => item && [item.icon, item.label])).toEqual([
+				['edit', 'Rename...'],
+				['debug-pause', 'Suspend'],
+				['trash', 'Delete'],
+				[undefined, 'Show Resource Monitor'],
+				undefined,
+				[undefined, 'Hide Tabs'],
+			]);
 			expect(executeCommand).toHaveBeenCalledWith(SUSPEND_SESSION_COMMAND_ID, 'menu-session-4');
 		});
 
@@ -473,9 +486,33 @@ describe('ConsoleTab', () => {
 			const { user, tab } = renderTab('menu-session-3', 'Python 3.13.0', URI.file('/work/analysis.ipynb'));
 
 			await user.pointer({ keys: '[MouseRight]', target: tab });
-			const actions = showContextMenu.mock.calls.at(-1)![0].getActions() as IAction[];
 
-			expect(actions.map(action => action.label)).toEqual(['Delete', 'Show Resource Monitor', '', 'Hide Tabs']);
+			expect(menuItems().map(item => item?.label)).toEqual(['Delete', 'Show Resource Monitor', undefined, 'Hide Tabs']);
 		});
+	});
+
+	it('keeps the resource usage section in place from suspended until the resumed session reports usage', async () => {
+		const instance = addActiveConsoleInstance('suspended-session-1', 'My Python Session');
+		vi.spyOn(ctx.reactServices.runtimeSuspendStoreService, 'listSuspendedSessions')
+			.mockResolvedValue([stubInterface<IRuntimeSuspendedSessionInfo>({ sessionId: 'suspended-session-1', memoryBytes: 188 * 1024 ** 2 })]);
+		instance.setState(PositronConsoleState.Suspended);
+		rtl.render(
+			<PositronConsoleContextProvider>
+				<ConsoleTab
+					hideSessionName={false}
+					hoverManager={hoverManager}
+					positronConsoleInstance={instance}
+					width={200}
+					onChangeSession={() => { }}
+					onSessionNameHiddenChange={() => { }}
+				/>
+			</PositronConsoleContextProvider>
+		);
+
+		expect(screen.getByText('Suspended')).toBeInTheDocument();
+		expect(await screen.findByText('188MB')).toBeInTheDocument();
+
+		act(() => instance.setState(PositronConsoleState.Starting));
+		expect(screen.getByText('Resuming')).toBeInTheDocument();
 	});
 });

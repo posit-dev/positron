@@ -270,12 +270,15 @@ const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) =>
 		// Render.
 		return (
 			<Button
+				ariaChecked={options.checked}
 				className={positronClassNames(
 					'custom-context-menu-item',
 					{ 'checkable': options.checked !== undefined },
+					{ 'has-icon': !!options.icon || !!options.iconSrc },
 					{ 'destructive': options.destructive }
 				)}
 				disabled={options.disabled}
+				role={options.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'}
 				// When the mouse enters a menu item, close the active submenu.
 				onMouseEnter={closeActiveSubmenu}
 				onPressed={e => {
@@ -454,6 +457,7 @@ const CustomContextMenuModalPopup = (props: CustomContextMenuModalPopupProps) =>
 				ariaHaspopup='menu'
 				className='custom-context-menu-item'
 				disabled={options.disabled}
+				role='menuitem'
 				onKeyDown={handleKeyDown}
 				onMouseEnter={startHoverTimer}
 				onMouseLeave={cancelHoverTimer}

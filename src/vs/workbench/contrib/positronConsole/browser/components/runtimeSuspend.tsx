@@ -8,11 +8,13 @@ import './runtimeStarting.css';
 import './runtimeSuspend.css';
 
 // React.
-import { memo } from 'react';
+import { memo, useState } from 'react';
 
 // Other dependencies.
+import { positronClassNames } from '../../../../../base/common/positronUtilities.js';
+import { ThemeIcon } from '../../../../../base/common/themables.js';
 import { ConsoleOutputLines } from './consoleOutputLines.js';
-import { RuntimeItemSuspend } from '../../../../services/positronConsole/browser/classes/runtimeItemSuspend.js';
+import { RuntimeItemSuspend, RuntimeItemSuspendAction } from '../../../../services/positronConsole/browser/classes/runtimeItemSuspend.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 
 export interface RuntimeSuspendProps {
@@ -25,6 +27,20 @@ export interface RuntimeSuspendProps {
 export const RuntimeSuspend = memo((props: RuntimeSuspendProps) => {
 	const services = usePositronReactServicesContext();
 	const inProgress = props.runtimeItemSuspend.inProgress;
+	const [pending, setPending] = useState(false);
+
+	const run = async (action: RuntimeItemSuspendAction) => {
+		if (pending) {
+			return;
+		}
+		setPending(true);
+		try {
+			await services.commandService.executeCommand(action.commandId, props.runtimeItemSuspend.sessionId);
+		} finally {
+			setPending(false);
+		}
+	};
+
 	return (
 		<div className='runtime-suspend'>
 			<div className='console-item-starting runtime-starting'>
@@ -37,11 +53,13 @@ export const RuntimeSuspend = memo((props: RuntimeSuspendProps) => {
 				{props.runtimeItemSuspend.actions.map(action =>
 					<button
 						key={action.label}
-						className={`monaco-text-button runtime-suspend-action${action.destructive ? ' destructive' : ''}`}
-						onClick={e => {
-							e.currentTarget.disabled = true;
-							services.commandService.executeCommand(action.commandId, props.runtimeItemSuspend.sessionId);
-						}}>
+						// Not the disabled attribute, which would drop the focus
+						// that a canceled confirmation returns here.
+						aria-disabled={pending}
+						className={positronClassNames('monaco-text-button', 'runtime-suspend-action', { destructive: action.destructive, disabled: pending })}
+						onClick={() => run(action)}
+					>
+						{action.icon && <span aria-hidden='true' className={ThemeIcon.asClassName(action.icon)} />}
 						{action.label}
 					</button>
 				)}

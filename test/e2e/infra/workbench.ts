@@ -151,7 +151,7 @@ export class Workbench {
 		this.dynamicModals = new DynamicModals(code);
 		// --- End Positron ---
 		this.clipboard = new Clipboard(code, this.hotKeys);
-		this.sessions = new Sessions(code, this.quickaccess, this.quickInput, this.console, this.contextMenu, this.modals);
+		this.sessions = new Sessions(code, this.quickaccess, this.quickInput, this.console, this.modals);
 		this.notebooks = new Notebooks(code, this.quickInput, this.quickaccess, this.hotKeys);
 		this.notebooksVscode = new VsCodeNotebooks(code, this.quickInput, this.quickaccess, this.hotKeys);
 		this.notebooksPositron = new PositronNotebooks(code, this.quickInput, this.quickaccess, this.hotKeys, this.contextMenu);

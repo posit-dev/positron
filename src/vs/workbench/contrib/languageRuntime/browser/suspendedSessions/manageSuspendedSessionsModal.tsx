@@ -28,6 +28,7 @@ import { ListEntry, PositronListInstance, PositronListItemContext } from '../../
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IPositronModalDialogsService } from '../../../../services/positronModalDialogs/common/positronModalDialogs.js';
+import { IDeleteConsoleOptions } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { DELETE_SESSION_COMMAND_ID, IRuntimeSessionService, RESUME_SESSION_COMMAND_ID, SUSPEND_MAX_SIZE_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreInfo } from '../../../../services/runtimeSuspendStore/common/runtimeSuspendStoreService.js';
 import { describeSuspendStoreSpace, formatSize, suspendStoreSpace } from '../../../../services/runtimeSuspendStore/common/suspendStoreSpace.js';
@@ -310,7 +311,8 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 
 	const remove = async (row: ISessionRow) => {
 		if (row.session) {
-			await services.commandService.executeCommand(DELETE_SESSION_COMMAND_ID, row.sessionId);
+			await services.commandService.executeCommand(DELETE_SESSION_COMMAND_ID, row.sessionId,
+				{ skipConfirmation: true } satisfies IDeleteConsoleOptions);
 		} else {
 			await services.suspendStoreService.deleteSuspendedSession(row.sessionId);
 		}
@@ -333,7 +335,9 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 						records.find(record => record.sessionId === row.sessionId)?.runtimeMetadata;
 					const runtime = saved && await chooseResumeInterpreter(services, saved, row.name);
 					if (runtime === 'delete') {
-						await remove(row);
+						if (await confirm('delete', [row])) {
+							await remove(row);
+						}
 						break;
 					}
 					if ((saved && !runtime) || !await confirmResumeMemory(services, row.sessionId, row.name)) {

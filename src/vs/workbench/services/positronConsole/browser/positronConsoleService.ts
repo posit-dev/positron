@@ -24,6 +24,8 @@ import { IViewsService } from '../../views/common/viewsService.js';
 import { IViewDescriptorService } from '../../../common/views.js';
 import { openViewPreservingActiveTab } from '../../views/browser/positronViews.js';
 import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { Codicon } from '../../../../base/common/codicons.js';
+import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService, Severity } from '../../../../platform/notification/common/notification.js';
@@ -54,7 +56,7 @@ import { RuntimeItemStartupFailure } from './classes/runtimeItemStartupFailure.j
 import { ActivityItem, ActivityItemOutput, RuntimeItemActivity } from './classes/runtimeItemActivity.js';
 import { ActivityItemInput, ActivityItemInputState } from './classes/activityItemInput.js';
 import { ActivityItemStream, ActivityItemStreamType } from './classes/activityItemStream.js';
-import { CONSOLE_TABS_ENABLED_SETTING_ID, CodeSubmissionResult, DidNavigateInputHistoryUpEventArgs, FocusInputOptions, IConsoleFindWidget, IConsoleFindWidgetFactory, IPositronConsoleInstance, IPositronConsoleService, POSITRON_CONSOLE_VIEW_ID, PositronConsoleState, SessionAttachMode } from './interfaces/positronConsoleService.js';
+import { CONSOLE_TABS_ENABLED_SETTING_ID, CodeSubmissionResult, DidNavigateInputHistoryUpEventArgs, FocusInputOptions, IConsoleFindWidget, IConsoleFindWidgetFactory, IDeleteConsoleOptions, IPositronConsoleInstance, IPositronConsoleService, POSITRON_CONSOLE_VIEW_ID, PositronConsoleState, SessionAttachMode } from './interfaces/positronConsoleService.js';
 import { ILanguageRuntimeExit, ILanguageRuntimeInfo, ILanguageRuntimeMessage, ILanguageRuntimeMessageError, ILanguageRuntimeMessageOutput, ILanguageRuntimeMessageOutputData, ILanguageRuntimeMessageUpdateOutput, ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeCodeExecutionMode, RuntimeCodeFragmentStatus, RuntimeErrorBehavior, RuntimeExitReason, RuntimeOnlineState, IRuntimeSuspendProgress, IRuntimeRestoreProgress, RuntimeOutputKind, RuntimeState, RUNTIME_CODE_INCOMPLETE_ERROR, RUNTIME_EXECUTION_CANCELLED_ERROR, formatLanguageRuntimeMetadata, formatLanguageRuntimeSession } from '../../languageRuntime/common/languageRuntimeService.js';
 import { CANCEL_SUSPEND_COMMAND_ID, DELETE_SESSION_COMMAND_ID, ILanguageRuntimeSession, IRuntimeSessionMetadata, IRuntimeSessionService, IRuntimeSessionStartReason, RESUME_SESSION_COMMAND_ID, RuntimeStartMode, SessionStartReasonId } from '../../runtimeSession/common/runtimeSessionService.js';
 import { UiFrontendEvent } from '../../languageRuntime/common/positronUiComm.js';
@@ -299,6 +301,9 @@ export const inlineSuggestionsDelaySettingId = 'console.inlineSuggestionsDelay';
  * whatever they want from there.
  */
 const scrollbackSizeResetMigrationKey = 'positronConsole.scrollbackSize.resetUserOverride.v1';
+
+/** Storage key set when the user no longer wants to confirm deleting suspended sessions. */
+const skipDeleteSuspendedConfirmationKey = 'positronConsole.skipDeleteSuspendedConfirmation';
 
 configurationRegistry.registerConfiguration({
 	...consoleServiceConfigurationBaseNode,
@@ -587,6 +592,8 @@ export class PositronConsoleService extends Disposable implements IPositronConso
 	 * @param _viewsService The views service.
 	 * @param _notificationService The notification service.
 	 * @param _viewDescriptorService The view descriptor service.
+	 * @param _dialogService The dialog service.
+	 * @param _suspendStoreService The runtime suspend store service.
 	 */
 	constructor(
 		@IConfigurationService private readonly _configurationService: IConfigurationService,
@@ -598,7 +605,9 @@ export class PositronConsoleService extends Disposable implements IPositronConso
 		@IStorageService private readonly _storageService: IStorageService,
 		@IViewsService private readonly _viewsService: IViewsService,
 		@INotificationService private readonly _notificationService: INotificationService,
-		@IViewDescriptorService private readonly _viewDescriptorService: IViewDescriptorService
+		@IViewDescriptorService private readonly _viewDescriptorService: IViewDescriptorService,
+		@IDialogService private readonly _dialogService: IDialogService,
+		@IRuntimeSuspendStoreService private readonly _suspendStoreService: IRuntimeSuspendStoreService
 	) {
 		// Call the disposable constructor.
 		super();
@@ -1268,13 +1277,20 @@ export class PositronConsoleService extends Disposable implements IPositronConso
 	 * Deletes the session for a console, and with it the console.
 	 *
 	 * @param sessionId The session ID of the console to delete.
+	 * @param options Options for the deletion.
 	 * @returns Whether the console was deleted.
 	 */
-	async deleteConsole(sessionId: string): Promise<boolean> {
+	async deleteConsole(sessionId: string, options?: IDeleteConsoleOptions): Promise<boolean> {
 		let wasRegistered = false;
 		try {
-			if (this._runtimeSessionService.getSession(sessionId)) {
+			const session = this._runtimeSessionService.getSession(sessionId);
+			if (session) {
 				wasRegistered = true;
+				if (session.getRuntimeState() === RuntimeState.Suspended &&
+					!options?.skipConfirmation &&
+					!await this.confirmDeleteSuspended(session)) {
+					return false;
+				}
 				// False when the user cancels deleting a busy session.
 				return await this._runtimeSessionService.deleteSession(sessionId);
 			}
@@ -1300,6 +1316,32 @@ export class PositronConsoleService extends Disposable implements IPositronConso
 			);
 			return false;
 		}
+	}
+
+	/**
+	 * Asks before deleting a suspended session, unless the user turned the question off.
+	 *
+	 * @returns Whether to go ahead.
+	 */
+	private async confirmDeleteSuspended(session: ILanguageRuntimeSession): Promise<boolean> {
+		if (this._storageService.getBoolean(skipDeleteSuspendedConfirmationKey, StorageScope.PROFILE, false)) {
+			return true;
+		}
+		const records = await this._suspendStoreService.listSuspendedSessions().catch(() => []);
+		const diskBytes = records.find(r => r.sessionId === session.sessionId)?.diskBytes;
+		const { confirmed, checkboxChecked } = await this._dialogService.confirm({
+			type: 'warning',
+			message: localize('positronConsole.confirmDeleteSuspended', "Delete {0} session '{1}'?", session.runtimeMetadata.languageName, session.dynState.sessionName),
+			detail: diskBytes ?
+				localize('positronConsole.confirmDeleteSuspendedDetailSize', "Its saved data will be permanently deleted, freeing {0} of disk space. You can't undo this action.", formatBytes(diskBytes)) :
+				localize('positronConsole.confirmDeleteSuspendedDetail', "Its saved data will be permanently deleted. You can't undo this action."),
+			primaryButton: localize('positronConsole.confirmDeleteSuspendedButton', "Delete"),
+			checkbox: { label: localize('positronConsole.confirmDeleteSuspendedDontShow', "Don't show again") },
+		});
+		if (confirmed && checkboxChecked) {
+			this._storageService.store(skipDeleteSuspendedConfirmationKey, true, StorageScope.PROFILE, StorageTarget.USER);
+		}
+		return confirmed;
 	}
 
 	/**
@@ -3432,6 +3474,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 		}
 		this.setSuspendItem(new RuntimeItemSuspend(generateUuid(), message, session.sessionId, [{
 			label: localize('positronConsole.cancelSuspend', "Cancel"),
+			icon: Codicon.close,
 			commandId: CANCEL_SUSPEND_COMMAND_ID
 		}], true));
 	}
@@ -3445,8 +3488,8 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 		const id = generateUuid();
 		const show = (message: string) => {
 			const item = new RuntimeItemSuspend(id, message, session.sessionId, [
-				{ label: localize('positronConsole.resume', "Resume"), commandId: RESUME_SESSION_COMMAND_ID },
-				{ label: localize('positronConsole.deleteSuspended', "Delete"), commandId: DELETE_SESSION_COMMAND_ID, destructive: true }
+				{ label: localize('positronConsole.resume', "Resume"), commandId: RESUME_SESSION_COMMAND_ID, icon: Codicon.play },
+				{ label: localize('positronConsole.deleteSuspended', "Delete"), commandId: DELETE_SESSION_COMMAND_ID, icon: Codicon.trash, destructive: true }
 			]);
 			this.setSuspendItem(item);
 			return item;
