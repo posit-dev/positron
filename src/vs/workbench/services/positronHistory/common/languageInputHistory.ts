@@ -10,7 +10,11 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { getForegroundDebugState } from '../../../contrib/debug/common/debug.js';
 import { IInputHistoryEntry, inputHistorySizeSettingId } from './executionHistoryService.js';
-import { ILanguageRuntimeSession } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { ILanguageRuntimeSession, RuntimeStartMode } from '../../../services/runtimeSession/common/runtimeSessionService.js';
+import { RuntimeState } from '../../languageRuntime/common/languageRuntimeService.js';
+
+/** The most session start times kept in storage; the least recently set are dropped first */
+const MAX_STORED_SESSION_STARTS = 100;
 
 /**
  * Records input history for a given language. This is a separate class from the
@@ -21,14 +25,20 @@ import { ILanguageRuntimeSession } from '../../../services/runtimeSession/common
  * be attached individually.
  */
 export class LanguageInputHistory extends Disposable {
-	/** The set of session IDs to which we are currently attached (listening to inputs) */
-	private _attachedSessions: Set<string> = new Set();
+	/** The sessions to which we are attached (listening to inputs) */
+	private readonly _attachedSessions = new WeakSet<ILanguageRuntimeSession>();
+
+	/** When each attached session's current process started, by session ID */
+	private readonly _sessionStarts = new Map<string, number>();
 
 	/** The set of entries that have not been flushed to storage  */
 	private readonly _pendingEntries: IInputHistoryEntry[] = [];
 
 	/** The unique storage key used to persist entries */
 	private readonly _storageKey: string;
+
+	/** The storage key used to persist session start times, so reconnected sessions can find theirs */
+	private readonly _sessionStartsStorageKey: string;
 
 	/** The timer used to debounce writes to the history */
 	private _timerId?: Timeout;
@@ -44,6 +54,7 @@ export class LanguageInputHistory extends Disposable {
 
 		// The storage key is unique to the language ID.
 		this._storageKey = `positron.languageInputHistory.${this._languageId}`;
+		this._sessionStartsStorageKey = `${this._storageKey}.sessionStarts`;
 
 		// Ensure that any pending entries are flushed to storage during
 		// shutdown.
@@ -52,9 +63,9 @@ export class LanguageInputHistory extends Disposable {
 		}));
 	}
 
-	public attachSession(session: ILanguageRuntimeSession): void {
+	public attachSession(session: ILanguageRuntimeSession, startMode: RuntimeStartMode): void {
 		// Don't attach to the same runtime twice.
-		if (this._attachedSessions.has(session.sessionId)) {
+		if (this._attachedSessions.has(session)) {
 			this._logService.debug(`LanguageInputHistory (${this._languageId}): ` +
 				`Already attached to session ${session.dynState.sessionName} (${session.sessionId})`);
 			return;
@@ -67,6 +78,18 @@ export class LanguageInputHistory extends Disposable {
 				`(expected ${this._languageId}, got ${session.runtimeMetadata.languageId}))`);
 			return;
 		}
+
+		this._attachedSessions.add(session);
+
+		// A reconnected session's process started before this window attached.
+		const sessionId = session.sessionId;
+		this.setSessionStart(sessionId, (startMode === RuntimeStartMode.Reconnecting ?
+			this.getStoredSessionStarts()[sessionId] : undefined) ?? Date.now());
+		this._register(session.onDidChangeRuntimeState(state => {
+			if (state === RuntimeState.Restarting || state === RuntimeState.Exited) {
+				this.setSessionStart(sessionId, Date.now());
+			}
+		}));
 
 		// The entry for the input being run, so that an error raised by
 		// running it can be recorded.
@@ -95,7 +118,9 @@ export class LanguageInputHistory extends Disposable {
 				const entry: IInputHistoryEntry = {
 					when: when,
 					input: languageRuntimeMessageInput.code,
-					debug: getForegroundDebugState(this._contextKeyService)
+					debug: getForegroundDebugState(this._contextKeyService),
+					sessionId,
+					started: this._sessionStarts.get(sessionId)
 				};
 				this._pendingEntries.push(entry);
 				running = { parentId: languageRuntimeMessageInput.parent_id, entry };
@@ -109,6 +134,44 @@ export class LanguageInputHistory extends Disposable {
 				running = undefined;
 			}
 		}));
+	}
+
+	/**
+	 * Gets when an attached session's current process started.
+	 *
+	 * @param sessionId The ID of the session.
+	 * @returns The time, in milliseconds since the Epoch, or undefined if the
+	 * session is not attached.
+	 */
+	public getSessionStart(sessionId: string): number | undefined {
+		return this._sessionStarts.get(sessionId);
+	}
+
+	/**
+	 * Gets the session start times kept in storage.
+	 *
+	 * @returns The times, in milliseconds since the Epoch, by session ID,
+	 * least recently set first.
+	 */
+	private getStoredSessionStarts(): Record<string, number> {
+		return this._storageService.getObject<Record<string, number>>(this._sessionStartsStorageKey, this._storageScope, {});
+	}
+
+	/**
+	 * Sets when a session's current process started, here and in storage.
+	 *
+	 * @param sessionId The ID of the session.
+	 * @param start The time, in milliseconds since the Epoch.
+	 */
+	private setSessionStart(sessionId: string, start: number): void {
+		this._sessionStarts.set(sessionId, start);
+		const stored = this.getStoredSessionStarts();
+		delete stored[sessionId];
+		stored[sessionId] = start;
+		this._storageService.store(this._sessionStartsStorageKey,
+			Object.fromEntries(Object.entries(stored).slice(-MAX_STORED_SESSION_STARTS)),
+			this._storageScope,
+			StorageTarget.MACHINE);
 	}
 
 	/**
