@@ -61,8 +61,12 @@ function isTabbable(element: HTMLElement): boolean {
 /**
  * Elements that act on Enter themselves. The dialog listens in the capture phase, so it has to leave
  * the key alone while one of these has focus, or the element never sees it.
+ *
+ * `button` includes our Checkbox, so Enter toggles it. That matches the dialogs that handle Enter
+ * themselves. `.native-edit-context` is what has focus in a code editor when `editor.editContext` is
+ * on, which is the default; otherwise it is a textarea.
  */
-const handlesEnterSelector = 'textarea,button,a[href]';
+const handlesEnterSelector = 'textarea,button,a[href],.native-edit-context';
 
 /**
  * Whatever supplies keydown events to the dialog. A modal renderer fires window-level keydowns
@@ -167,8 +171,8 @@ export function useModalDialogKeyboard(options: IModalDialogKeyboardOptions): vo
 			// Handle the event.
 			switch (e.key) {
 				// Enter clicks the first default button that is not disabled, if there is one. This is
-				// here for PositronModalDialog, which has no <form>, so Enter pressed in a text input
-				// does nothing on its own. A dialog with a form sets enterHandledByCaller and
+				// here for PositronModalDialog, which has no <form> of its own, so Enter pressed in a
+				// text input does nothing by default. A dialog with a form sets enterHandledByCaller and
 				// lets its submit button take the key, so this whole case can go once that is the only
 				// kind of dialog left.
 				case 'Enter': {

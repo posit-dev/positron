@@ -24,6 +24,8 @@ describe('PositronModalDialog Enter', () => {
 	const onCancel = vi.fn();
 
 	beforeEach(() => {
+		// PositronModalReactRenderer reads the services singleton in its constructor to find the
+		// container to render into, so the container's services have to be reachable from there.
 		PositronReactServices.services = ctx.reactServices;
 	});
 
@@ -33,6 +35,7 @@ describe('PositronModalDialog Enter', () => {
 
 	/** Shows the dialog, focuses one of its controls, and presses Enter. */
 	async function pressEnterOn(role: string, name: string) {
+		const user = userEvent.setup();
 		const renderer = new PositronModalReactRenderer();
 		renderer.render(
 			<PositronModalDialog height={200} renderer={renderer} title='Test' width={400} onCancel={onCancel}>
@@ -47,7 +50,7 @@ describe('PositronModalDialog Enter', () => {
 		);
 		const control = await screen.findByRole(role, { name });
 		act(() => control.focus());
-		await userEvent.keyboard('{Enter}');
+		await user.keyboard('{Enter}');
 	}
 
 	it('opens a focused drop-down and does not accept the dialog', async () => {
