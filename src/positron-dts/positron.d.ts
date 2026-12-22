@@ -4172,7 +4172,8 @@ declare module 'positron' {
 		/**
 		 * The language IDs that have a runtime provider: every `languageRuntimes`
 		 * contribution, whether or not its extension has activated, plus any
-		 * language with a registered runtime.
+		 * language with a registered runtime. A contributed language is listed
+		 * even if the user has disabled it with `interpreters.startupBehavior`.
 		 *
 		 * Can be empty for extensions that activate ahead of normal startup
 		 * (e.g. remote resolvers), so also listen to {@link onDidChangeLanguageIds}.
