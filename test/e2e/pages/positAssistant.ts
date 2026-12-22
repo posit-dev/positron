@@ -401,7 +401,8 @@ export class PositAssistant {
 	/**
 	 * Waits for an already-submitted response to complete, clicking "Allow for
 	 * this session" whenever a tool confirmation dialog appears, or "Allow once"
-	 * when the dialog offers nothing else. Use this when something other than
+	 * when the dialog offers nothing else. If the model asks the user a question,
+	 * answers it with the first option. Use this when something other than
 	 * the chat input sent the message (e.g. a notebook's Fix button) and the
 	 * model may call tools before it is done.
 	 * @param timeout Maximum time to wait in milliseconds (default: 90000)
@@ -411,6 +412,8 @@ export class PositAssistant {
 		const trigger = this.frame.locator(TOOL_ALLOW_DROPDOWN_TRIGGER);
 		// Shown alone when a request has a danger warning or a single allowed scope.
 		const allowOnce = this.frame.getByRole('button', { name: 'Allow once', exact: true });
+		// The model can ask the user a question; the turn waits until it is answered.
+		const pendingQuestions = this.frame.getByRole('tablist', { name: 'Pending questions' });
 		const deadline = Date.now() + timeout;
 
 		// Wait for streaming to start
@@ -427,10 +430,21 @@ export class PositAssistant {
 				await this.frame.locator(TOOL_ALLOW_SESSION_MENU_ITEM).click();
 			} else if (await allowOnce.isVisible().catch(() => false)) {
 				await allowOnce.click();
+			} else if (await pendingQuestions.isVisible().catch(() => false)) {
+				await this.answerPendingQuestions(pendingQuestions);
 			} else {
 				await this.code.driver.currentPage.waitForTimeout(200);
 			}
 		}
+	}
+
+	private async answerPendingQuestions(pendingQuestions: Locator): Promise<void> {
+		const form = this.frame.getByRole('group').filter({ has: pendingQuestions });
+		for (const tab of await pendingQuestions.getByRole('tab').all()) {
+			await tab.click();
+			await form.getByRole('tabpanel').getByRole('radio').first().click();
+		}
+		await form.getByRole('button', { name: 'Submit Answers', exact: true }).click();
 	}
 
 	/**
