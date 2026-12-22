@@ -14,6 +14,7 @@ import { IProcessService, IProcessServiceFactory } from '../../client/common/pro
 import { ITerminalService, ITerminalServiceFactory } from '../../client/common/terminal/types';
 import { IComponentAdapter, ICondaService } from '../../client/interpreter/contracts';
 import { IServiceContainer } from '../../client/ioc/types';
+import * as logging from '../../client/logging';
 import { CondaPackageManager } from '../../client/positron/packages/condaPackageManager';
 import { MessageEmitter, PackageSession } from '../../client/positron/packages/types';
 import { mock } from './utils';
@@ -226,9 +227,11 @@ suite('Conda Package Manager', () => {
 
     suite('search', () => {
         let execStub: sinon.SinonStub;
+        let traceWarnStub: sinon.SinonStub;
 
         setup(() => {
             execStub = sinon.stub();
+            traceWarnStub = sinon.stub(logging, 'traceWarn');
             const processServiceFactory = mock<IProcessServiceFactory>({
                 create: () => Promise.resolve(mock<IProcessService>({ exec: execStub })),
             });
@@ -267,25 +270,65 @@ suite('Conda Package Manager', () => {
             assert.deepStrictEqual(versions, ['2.1.0', '2.0.0', '1.9.3']);
         });
 
-        test('searchPackages returns an empty list when conda finds no packages', async () => {
-            execStub.resolves({
-                stdout: JSON.stringify({
-                    error: 'PackagesNotFoundError: The following packages are not available',
-                    exception_name: 'PackagesNotFoundError',
-                }),
+        // conda 26.3.0 and later use the second name.
+        ['PackagesNotFoundError', 'PackagesNotFoundInChannelsError'].forEach((exceptionName) => {
+            test(`a search with no matches (${exceptionName}) is empty and logs no warning`, async () => {
+                execStub.resolves({
+                    stdout: JSON.stringify({
+                        error: `${exceptionName}: The following packages are not available`,
+                        exception_name: exceptionName,
+                    }),
+                });
+
+                const packages = await condaPackageManager.searchPackages('nothing', cancellationToken);
+                const versions = await condaPackageManager.searchPackageVersions('nothing', cancellationToken);
+
+                assert.deepStrictEqual({ packages, versions }, { packages: [], versions: [] });
+                sinon.assert.notCalled(traceWarnStub);
             });
-
-            const packages = await condaPackageManager.searchPackages('nothing', cancellationToken);
-
-            assert.deepStrictEqual(packages, []);
         });
 
-        test('searchPackages returns an empty list for invalid output', async () => {
-            execStub.resolves({ stdout: JSON.stringify({ numpy: [{ version: '1.0', timestamp: 'bad' }] }) });
+        const searchMethods = ['searchPackages', 'searchPackageVersions'] as const;
+        searchMethods.forEach((method) => {
+            test(`${method} logs and throws a conda error`, async () => {
+                execStub.resolves({
+                    stdout: JSON.stringify({
+                        error: 'CondaHTTPError: HTTP 000 CONNECTION FAILED',
+                        exception_name: 'CondaHTTPError',
+                    }),
+                });
 
-            const packages = await condaPackageManager.searchPackages('numpy', cancellationToken);
+                await assert.rejects(
+                    () => condaPackageManager[method]('numpy', cancellationToken),
+                    /HTTP 000 CONNECTION FAILED/,
+                );
+                sinon.assert.calledOnce(traceWarnStub);
+            });
 
-            assert.deepStrictEqual(packages, []);
+            test(`${method} logs and throws for invalid output`, async () => {
+                execStub.resolves({ stdout: JSON.stringify({ numpy: [{ version: '1.0', timestamp: 'bad' }] }) });
+
+                await assert.rejects(
+                    () => condaPackageManager[method]('numpy', cancellationToken),
+                    /Expected timestamp at numpy\[0\] to be a number/,
+                );
+                sinon.assert.calledOnce(traceWarnStub);
+            });
+
+            test(`${method} logs no warning when canceled while conda runs`, async () => {
+                const source = new vscode.CancellationTokenSource();
+                // Cancellation kills conda, and exec resolves with the output so far.
+                execStub.callsFake(async () => {
+                    source.cancel();
+                    return { stdout: '' };
+                });
+
+                await assert.rejects(
+                    () => condaPackageManager[method]('numpy', source.token),
+                    (e) => e instanceof vscode.CancellationError,
+                );
+                sinon.assert.notCalled(traceWarnStub);
+            });
         });
     });
 

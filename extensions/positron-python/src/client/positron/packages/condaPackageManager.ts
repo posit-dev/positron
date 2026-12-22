@@ -21,6 +21,9 @@ interface CondaPackageInfo {
 
 type CondaSearchResult = Record<string, CondaPackageInfo[]>;
 
+/** Errors that `conda search` reports when no packages match. The second name is from conda 26.3.0 and later. */
+const NO_MATCH_EXCEPTIONS = ['PackagesNotFoundError', 'PackagesNotFoundInChannelsError'];
+
 /**
  * Parse and validate conda search JSON output.
  * TODO: Replace with an alternative like Zod at some point.
@@ -35,8 +38,7 @@ function parseCondaSearchResult(jsonString: string): CondaSearchResult {
     // On failure, conda prints an error object instead of the search result.
     const { exception_name: exceptionName, error } = parsed as Record<string, unknown>;
     if (typeof exceptionName === 'string') {
-        if (exceptionName === 'PackagesNotFoundError') {
-            // No packages match the search.
+        if (NO_MATCH_EXCEPTIONS.includes(exceptionName)) {
             return {};
         }
         throw new Error(`conda search failed: ${typeof error === 'string' ? error : exceptionName}`);
@@ -169,30 +171,20 @@ export class CondaPackageManager implements IPackageManager {
 
         await this._ensureConda();
 
-        try {
-            // Use wildcard pattern for partial matching
-            const result = await this._executeCondaWithOutput(['search', `*${query}*`, '--json'], token);
-            const json = parseCondaSearchResult(result);
+        // Use wildcard pattern for partial matching
+        const json = await this._searchConda(`*${query}*`, token);
 
-            // Return unique package names with the latest version (sorted by timestamp)
-            return Object.keys(json).map((name) => {
-                const versions = json[name];
-                const latest = versions.reduce((a, b) => (a.timestamp > b.timestamp ? a : b));
-                return {
-                    id: name,
-                    name: name,
-                    displayName: name,
-                    version: latest.version,
-                };
-            });
-        } catch (e) {
-            if (e instanceof vscode.CancellationError) {
-                throw e;
-            }
-            // Return empty array if search fails (e.g., no matches)
-            traceWarn(`Conda package search for "${query}" failed: ${e}`);
-            return [];
-        }
+        // Return unique package names with the latest version (sorted by timestamp)
+        return Object.keys(json).map((name) => {
+            const versions = json[name];
+            const latest = versions.reduce((a, b) => (a.timestamp > b.timestamp ? a : b));
+            return {
+                id: name,
+                name: name,
+                displayName: name,
+                version: latest.version,
+            };
+        });
     }
 
     async searchPackageVersions(name: string, token?: vscode.CancellationToken): Promise<string[]> {
@@ -202,27 +194,18 @@ export class CondaPackageManager implements IPackageManager {
 
         await this._ensureConda();
 
-        try {
-            const result = await this._executeCondaWithOutput(['search', name, '--json'], token);
-            const json = parseCondaSearchResult(result);
+        const json = await this._searchConda(name, token);
 
-            // Get all unique versions for this package
-            const packageInfo = json[name];
-            if (!packageInfo) {
-                return [];
-            }
-
-            // Sort by timestamp descending and extract unique versions
-            const sorted = [...packageInfo].sort((a, b) => b.timestamp - a.timestamp);
-            const versions = [...new Set(sorted.map((p) => p.version))];
-            return versions;
-        } catch (e) {
-            if (e instanceof vscode.CancellationError) {
-                throw e;
-            }
-            traceWarn(`Conda version search for "${name}" failed: ${e}`);
+        // Get all unique versions for this package
+        const packageInfo = json[name];
+        if (!packageInfo) {
             return [];
         }
+
+        // Sort by timestamp descending and extract unique versions
+        const sorted = [...packageInfo].sort((a, b) => b.timestamp - a.timestamp);
+        const versions = [...new Set(sorted.map((p) => p.version))];
+        return versions;
     }
 
     // =========================================================================
@@ -297,6 +280,24 @@ export class CondaPackageManager implements IPackageManager {
             await terminalService.sendCommand(condaFile, args, token);
         } finally {
             disposable?.dispose();
+        }
+    }
+
+    /**
+     * Run `conda search` and parse its output. A search with no matches gives an
+     * empty result. Any other failure (such as a connection error) is logged and thrown.
+     */
+    private async _searchConda(pattern: string, token?: vscode.CancellationToken): Promise<CondaSearchResult> {
+        try {
+            const output = await this._executeCondaWithOutput(['search', pattern, '--json'], token);
+            return parseCondaSearchResult(output);
+        } catch (e) {
+            // Cancellation kills conda, which leaves empty or partial output that does not parse.
+            if (token?.isCancellationRequested) {
+                throw new vscode.CancellationError();
+            }
+            traceWarn(`conda search for "${pattern}" failed: ${e}`);
+            throw e;
         }
     }
 
