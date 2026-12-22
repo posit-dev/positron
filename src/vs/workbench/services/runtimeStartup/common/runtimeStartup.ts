@@ -1024,9 +1024,7 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	 * @param languageId The language identifier.
 	 */
 	public hasLanguageRuntimeProvider(languageId: string): boolean {
-		return this._languagePacks.has(languageId)
-			|| this._languageRuntimeService.registeredRuntimes.some(
-				runtime => runtime.languageId === languageId);
+		return this.languageIds.includes(languageId);
 	}
 
 	/**
