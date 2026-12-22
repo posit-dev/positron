@@ -12,8 +12,9 @@ that refer to each other in a cycle). Keys are opaque, since variable names that
 case collide on case-insensitive file systems. An object reached from more than one variable gets a
 hidden name (`#<token>.<n>`) and its own file, so it is still one object after a restore.
 
-The module paths of `_make_ns_function`, `_ns_function_setstate`, `_make_cell`, `_cell_setstate`
-and `_remake_lru_cache` are part of the on-disk format: pickles refer to them by name.
+The module paths of `_make_code`, `_make_ns_function`, `_ns_function_setstate`, `_make_cell`,
+`_cell_setstate` and `_remake_lru_cache` are part of the on-disk format: pickles refer to them by
+name.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import contextlib
 import functools
 import gc
 import importlib
+import importlib.util
 import io
 import json
 import logging
@@ -128,6 +130,16 @@ def _remake_lru_cache(func, maxsize, typed):
     return functools.lru_cache(maxsize=maxsize, typed=typed)(func)
 
 
+def _make_code(magic, python, args):
+    # Bytecode from another version of Python can crash the process when it runs.
+    if magic != importlib.util.MAGIC_NUMBER:
+        raise LoadError(
+            f"it contains a function or class compiled by Python {python}, "
+            f"which Python {platform.python_version()} cannot run"
+        )
+    return types.CodeType(*args)
+
+
 def _make_ns_function(code, ns, name, argdefs, closure):
     return types.FunctionType(code, ns, name, argdefs, closure)
 
@@ -180,6 +192,9 @@ class _Pickler(cloudpickle.Pickler):
         return "v:" + name
 
     def reducer_override(self, obj):
+        if isinstance(obj, types.CodeType):
+            _, args = _cp._code_reduce(obj)  # noqa: SLF001
+            return (_make_code, (importlib.util.MAGIC_NUMBER, platform.python_version(), args))
         if isinstance(obj, types.CellType):
             # Created empty and filled afterwards, so a cell can contain its own function. Cells
             # keep their identity, so closures that share a variable still share it.
@@ -860,10 +875,10 @@ class Restorer:
         """Restore working directory, environment, paths, imports and counters. Returns warnings."""
         m = self.manifest
         warnings = []
-        if m.get("python") != platform.python_version():
+        if m["python"].split(".")[:2] != platform.python_version().split(".")[:2]:
             warnings.append(
-                f"This session was saved with Python {m.get('python')}; functions and classes "
-                "defined in it may not load."
+                f"This session was saved with Python {m['python']}; functions defined "
+                "in it, and classes and objects that use them, cannot be restored."
             )
         try:
             os.chdir(m["cwd"])

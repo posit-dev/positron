@@ -710,6 +710,30 @@ def test_python_version_mismatch_is_a_warning(tmp_path: Path) -> None:
     )
 
 
+def test_code_from_another_python_version_is_not_loaded(tmp_path: Path) -> None:
+    _round_trip(
+        tmp_path,
+        """
+        run("import collections")
+        run("def double(a): return a * 2")
+        run("class Greeter:\\n    def hi(self): return 'hi'")
+        run("greeter = Greeter()")
+        run("counts = collections.defaultdict(lambda: 0, a=1)")
+        run("data = {'a': [1, 2]}")
+        suspend.importlib.util.MAGIC_NUMBER = b"other"
+        save()
+        """,
+        """
+        r = restorer()
+        loaded = {n: r.load(n) for n in ["double", "Greeter", "greeter", "counts", "data"]}
+        assert loaded == {
+            "double": False, "Greeter": False, "greeter": False, "counts": False, "data": True
+        }
+        assert all("compiled by Python" in error for error in r.failed.values()), r.failed
+        """,
+    )
+
+
 def test_restored_pyplot_figure_is_detached(tmp_path: Path) -> None:
     _round_trip(
         tmp_path,
