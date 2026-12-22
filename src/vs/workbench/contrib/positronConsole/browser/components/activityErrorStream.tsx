@@ -8,11 +8,17 @@ import './activityErrorStream.css';
 
 // Other dependencies.
 import { ConsoleOutputLines } from './consoleOutputLines.js';
+import { ConsoleLinkSource } from './useConsoleOutputLinks.js';
 import { ActivityItemStream } from '../../../../services/positronConsole/browser/classes/activityItemStream.js';
 
 // ActivityErrorStreamProps interface.
 export interface ActivityErrorStreamProps {
 	activityItemStream: ActivityItemStream;
+
+	/**
+	 * The session that wrote the output, so extensions can contribute links to it.
+	 */
+	linkSource?: ConsoleLinkSource;
 }
 
 /**
@@ -31,7 +37,7 @@ export const ActivityErrorStream = (props: ActivityErrorStreamProps) => {
 	// Render.
 	return (
 		<div className='activity-error-stream'>
-			<ConsoleOutputLines outputLines={outputLines} />
+			<ConsoleOutputLines linkSource={props.linkSource} outputLines={outputLines} />
 		</div>
 	);
 };

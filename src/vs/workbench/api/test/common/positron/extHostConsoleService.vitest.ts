@@ -3,6 +3,7 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { mock } from '../../../../../base/test/common/mock.js';
 import { RenderLineNumbersType, TextEditorCursorStyle } from '../../../../../editor/common/config/editorOptions.js';
@@ -30,6 +31,12 @@ function createMockShape(activeSessionId: string | undefined = undefined) {
 			return Promise.resolve(undefined);
 		}
 		override $tryPasteText(_sessionId: string, _text: string): void {
+			// no-op
+		}
+		override $registerConsoleLinkProvider(_handle: number, _languageId: string): void {
+			// no-op
+		}
+		override $unregisterConsoleLinkProvider(_handle: number): void {
 			// no-op
 		}
 	};
@@ -403,5 +410,83 @@ describe('ExtHostConsoleService', function () {
 			expect(svc.activeConsoleEditor).toBeUndefined();
 			expect(fired).toEqual([]);
 		});
+	});
+});
+
+describe('ExtHostConsoleService console link providers', function () {
+
+	ensureNoLeakedDisposables();
+
+	function setup(provider: import('positron').ConsoleLinkProvider) {
+		const shape = createMockShape();
+		const register = vi.spyOn(shape, '$registerConsoleLinkProvider').mockImplementation(() => { });
+		const unregister = vi.spyOn(shape, '$unregisterConsoleLinkProvider').mockImplementation(() => { });
+		const logService = new NullLogService();
+		const svc = new ExtHostConsoleService(SingleProxyRPCProtocol(shape), logService, nullDocsAndEditors);
+		const registration = svc.registerConsoleLinkProvider('ext.id', 'r', provider);
+		return { svc, register, unregister, logService, registration };
+	}
+
+	const context = { sessionId: 's1', languageId: 'r', line: 'tar_target(alpha)' };
+
+	it('registers by handle and unregisters on dispose', function () {
+		const { register, unregister, registration } = setup({ provideConsoleLinks: () => [] });
+
+		expect(register).toHaveBeenCalledWith(0, 'r');
+		registration.dispose();
+		expect(unregister).toHaveBeenCalledWith(0);
+	});
+
+	it('converts provider links to DTOs', async function () {
+		const { svc, registration } = setup({
+			provideConsoleLinks: () => [{ startIndex: 2, length: 3, target: URI.file('/p/_targets.R'), line: 12 }]
+		});
+
+		const links = await svc.$provideConsoleLinks(0, context, CancellationToken.None);
+
+		expect(links.map(l => [l.startIndex, l.length, URI.revive(l.target).toString(), l.line])).toEqual([
+			[2, 3, 'file:///p/_targets.R', 12],
+		]);
+		registration.dispose();
+	});
+
+	it('returns [] and logs when the provider throws', async function () {
+		const { svc, logService, registration } = setup({
+			provideConsoleLinks: () => { throw new Error('boom'); }
+		});
+		const error = vi.spyOn(logService, 'error');
+
+		const links = await svc.$provideConsoleLinks(0, context, CancellationToken.None);
+
+		expect(links).toEqual([]);
+		expect(error).toHaveBeenCalledTimes(1);
+		registration.dispose();
+	});
+
+	it('drops invalid links, keeps valid ones, and logs once', async function () {
+		const good = { startIndex: 2, length: 3, target: URI.file('/p/_targets.R') };
+		const { svc, logService, registration } = setup({
+			provideConsoleLinks: () => [
+				good,
+				{ startIndex: 0, length: 1, target: undefined as unknown as URI },
+				{ startIndex: 0, length: 1, target: 'file:///p/x.R' as unknown as URI },
+				{ startIndex: Number.NaN, length: 1, target: URI.file('/p/y.R') },
+			]
+		});
+		const warn = vi.spyOn(logService, 'warn');
+
+		const links = await svc.$provideConsoleLinks(0, context, CancellationToken.None);
+
+		expect(links.map(l => URI.revive(l.target).toString())).toEqual(['file:///p/_targets.R']);
+		expect(warn).toHaveBeenCalledTimes(1);
+		registration.dispose();
+	});
+
+	it('returns [] for an unknown handle and for an undefined result', async function () {
+		const { svc, registration } = setup({ provideConsoleLinks: () => undefined });
+
+		expect(await svc.$provideConsoleLinks(99, context, CancellationToken.None)).toEqual([]);
+		expect(await svc.$provideConsoleLinks(0, context, CancellationToken.None)).toEqual([]);
+		registration.dispose();
 	});
 });

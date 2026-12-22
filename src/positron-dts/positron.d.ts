@@ -2609,6 +2609,80 @@ declare module 'positron' {
 	}
 
 	/**
+	 * A clickable range in a line of Console output.
+	 */
+	export interface ConsoleLink {
+		/**
+		 * Where the link starts in `ConsoleLinkContext.line`, in UTF-16 code units.
+		 */
+		readonly startIndex: number;
+
+		/**
+		 * The length of the link, in UTF-16 code units.
+		 */
+		readonly length: number;
+
+		/**
+		 * The URI to open when the user clicks the link. `command:` URIs are not run.
+		 */
+		readonly target: vscode.Uri;
+
+		/**
+		 * The 1-based line to reveal in `target`. It replaces any fragment `target` has, so use
+		 * it only for targets that open in an editor.
+		 */
+		readonly line?: number;
+
+		/**
+		 * The 1-based column to reveal in `target`. Used only with `line`.
+		 */
+		readonly column?: number;
+
+		/**
+		 * The text to show when the user hovers over the link.
+		 */
+		readonly tooltip?: string;
+	}
+
+	/**
+	 * The line of Console output that a `ConsoleLinkProvider` is asked about.
+	 */
+	export interface ConsoleLinkContext {
+		/**
+		 * The id of the session that wrote the output.
+		 */
+		readonly sessionId: string;
+
+		/**
+		 * The runtime language id of the session, for example `r`.
+		 */
+		readonly languageId: string;
+
+		/**
+		 * The text of the line, without ANSI escape sequences.
+		 */
+		readonly line: string;
+	}
+
+	/**
+	 * Finds clickable ranges in lines of Console output.
+	 */
+	export interface ConsoleLinkProvider {
+		/**
+		 * Returns the links in a line of Console output.
+		 *
+		 * @param context The line and the session that wrote it.
+		 * @param token A cancellation token.
+		 * @returns The links in the line. A link that runs past the end of the line is shortened
+		 *   to fit; a link that starts outside the line is dropped. When links overlap, the one
+		 *   that starts first is kept (at the same start, the longer one). A link does not
+		 *   replace a hyperlink the output already has (OSC 8), and a link that overlaps an
+		 *   http or https URL in the line is dropped.
+		 */
+		provideConsoleLinks(context: ConsoleLinkContext, token: vscode.CancellationToken): vscode.ProviderResult<ConsoleLink[]>;
+	}
+
+	/**
 	 * Start Data Connections
 	 */
 
@@ -3833,6 +3907,22 @@ declare module 'positron' {
 		 *   that `languageId` exists.
 		 */
 		export function getConsoleForLanguage(languageId: string): Thenable<Console | undefined>;
+
+		/**
+		 * Register a provider of clickable links in Console output.
+		 *
+		 * Like a terminal link provider, the provider is asked about a line when the mouse
+		 * pointer enters it. Positron asks again only when the line's text changes or a
+		 * provider is registered or removed. The line comes from standard output, standard
+		 * error, or an output message of a session of the language; error messages and
+		 * tracebacks are not included. Empty lines and lines longer than 4096 UTF-16 code
+		 * units are skipped. Providers should stop work when the cancellation token fires.
+		 *
+		 * @param languageId The runtime language id, for example `r` or `python`.
+		 * @param provider The provider.
+		 * @returns A disposable that unregisters the provider.
+		 */
+		export function registerConsoleLinkProvider(languageId: string, provider: ConsoleLinkProvider): vscode.Disposable;
 
 		/**
 		 * The currently active console editor, or `undefined` if no console is active or its

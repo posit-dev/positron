@@ -12,6 +12,7 @@ import { ILanguageRuntimeSession, IRuntimeSessionMetadata } from '../../../runti
 import { IExecutionHistoryEntry } from '../../../positronHistory/common/executionHistoryService.js';
 import { CodeAttributionSource, IConsoleCodeAttribution, ILanguageRuntimeCodeExecutedEvent } from '../../common/positronConsoleCodeExecution.js';
 import { URI } from '../../../../../base/common/uri.js';
+import { ConsoleLinkProviderRegistry } from '../../common/consoleLinkProviderRegistry.js';
 import { IObservable, observableValue } from '../../../../../base/common/observable.js';
 
 /**
@@ -31,6 +32,21 @@ export class TestPositronConsoleService implements IPositronConsoleService {
 	private _activePositronConsoleInstance?: IPositronConsoleInstance;
 
 	readonly isDeletingNotebookConsole = false;
+
+	private _consoleLinkProviders: ConsoleLinkProviderRegistry | undefined;
+
+	/**
+	 * Created on first use, so tests that never read it allocate no disposable.
+	 */
+	get consoleLinkProviders(): ConsoleLinkProviderRegistry {
+		this._consoleLinkProviders ??= new ConsoleLinkProviderRegistry();
+		return this._consoleLinkProviders;
+	}
+
+	dispose(): void {
+		this._consoleLinkProviders?.dispose();
+		this._consoleLinkProviders = undefined;
+	}
 
 	/**
 	 * The console width in characters.

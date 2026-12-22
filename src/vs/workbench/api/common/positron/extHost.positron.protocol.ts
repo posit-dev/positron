@@ -230,12 +230,29 @@ export interface MainThreadContextKeyServiceShape {
 // Interface to the main thread exposed by the extension host
 export interface ExtHostContextKeyServiceShape { }
 
+export interface ConsoleLinkContextDto {
+	sessionId: string;
+	languageId: string;
+	line: string;
+}
+
+export interface ConsoleLinkDto {
+	startIndex: number;
+	length: number;
+	target: UriComponents;
+	line?: number;
+	column?: number;
+	tooltip?: string;
+}
+
 export interface MainThreadConsoleServiceShape {
 	$getConsoleWidth(): Promise<number>;
 	$getSessionIdForLanguage(languageId: string): Promise<string | undefined>;
 	$tryPasteText(sessionId: string, text: string): void;
 	$getActiveConsoleSessionId(): Promise<string | undefined>;
 	$getConsoleInputFocusedLastSessionId(): Promise<string | undefined>;
+	$registerConsoleLinkProvider(handle: number, languageId: string): void;
+	$unregisterConsoleLinkProvider(handle: number): void;
 }
 
 export interface ExtHostConsoleServiceShape {
@@ -250,6 +267,7 @@ export interface ExtHostConsoleServiceShape {
 	$addConsoleEditor(sessionId: string, data: ITextEditorAddData): void;
 	$removeConsoleEditor(sessionId: string): void;
 	$acceptConsoleEditorPropertiesChanged(sessionId: string, data: IEditorPropertiesChangeData): void;
+	$provideConsoleLinks(handle: number, context: ConsoleLinkContextDto, token: CancellationToken): Promise<ConsoleLinkDto[]>;
 }
 
 /**

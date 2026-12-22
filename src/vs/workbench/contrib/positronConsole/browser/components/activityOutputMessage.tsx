@@ -8,11 +8,17 @@ import './activityOutputMessage.css';
 
 // Other dependencies.
 import { ConsoleOutputLines } from './consoleOutputLines.js';
+import { ConsoleLinkSource } from './useConsoleOutputLinks.js';
 import { ActivityItemOutputMessage } from '../../../../services/positronConsole/browser/classes/activityItemOutputMessage.js';
 
 // ActivityOutputMessageProps interface.
 export interface ActivityOutputMessageProps {
 	activityItemOutputMessage: ActivityItemOutputMessage;
+
+	/**
+	 * The session that wrote the output, so extensions can contribute links to it.
+	 */
+	linkSource?: ConsoleLinkSource;
 }
 
 /**
@@ -23,6 +29,6 @@ export interface ActivityOutputMessageProps {
 export const ActivityOutputMessage = (props: ActivityOutputMessageProps) => {
 	// Render.
 	return (
-		<ConsoleOutputLines outputLines={props.activityItemOutputMessage.outputLines} />
+		<ConsoleOutputLines linkSource={props.linkSource} outputLines={props.activityItemOutputMessage.outputLines} />
 	);
 };

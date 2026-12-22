@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { localize } from '../../../../nls.js';
+import { ConsoleLinkProviderRegistry } from '../common/consoleLinkProviderRegistry.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
@@ -554,6 +555,11 @@ export class PositronConsoleService extends Disposable implements IPositronConso
 	 * The onDidChangeConsoleWidth event emitter.
 	 */
 	private readonly _onDidChangeConsoleWidthEmitter = this._register(new Emitter<number>());
+
+	/**
+	 * The link providers that extensions register for console output.
+	 */
+	readonly consoleLinkProviders = this._register(new ConsoleLinkProviderRegistry());
 
 	/**
 	 * The onDidExecuteCode event emitter.

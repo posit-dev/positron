@@ -79,6 +79,7 @@ const HelpLines = [
 	'flicker          - Simulates a flickering console prompt',
 	'help             - Shows this help',
 	'html             - Simulates HTML output',
+	'links            - Prints file paths that the Zed console link provider links (hover a line to resolve its links)',
 	'listen X         - Prints each code execution event (via onDidExecuteCode) until interrupted or X events occur (default X = 10)',
 	'modal            - Simulates a simple modal dialog',
 	'offline          - Simulates going offline for two seconds',
@@ -981,6 +982,11 @@ export class PositronZedRuntimeSession implements positron.LanguageRuntimeSessio
 
 			case 'pwd': {
 				this.simulateSuccessfulCodeExecution(id, code, this._workingDirectory);
+				break;
+			}
+
+			case 'links': {
+				this.simulateConsoleLinks(id, code);
 				break;
 			}
 
@@ -2191,6 +2197,25 @@ export class PositronZedRuntimeSession implements positron.LanguageRuntimeSessio
 	 * @param code The code.
 	 * @param output The optional output from the code.
 	 */
+	/**
+	 * Prints paths to this extension's own files, with lines and columns, so the Zed console
+	 * link provider (registered in `extension.ts`) can turn them into links. One path goes to
+	 * each kind of output that providers are asked about: an output message, standard output,
+	 * and standard error.
+	 * @param parentId The parent identifier.
+	 * @param code The originating command text.
+	 */
+	private simulateConsoleLinks(parentId: string, code: string) {
+		const packageJson = path.join(this.context.extensionPath, 'package.json');
+		const languageConfiguration = path.join(this.context.extensionPath, 'language-configuration.json');
+		this.simulateBusyState(parentId);
+		this.simulateInputMessage(parentId, code);
+		this.simulateOutputMessage(parentId, `Hover a line below, then click a path.\nOutput message: ${packageJson}:21:9`);
+		this.simulateStreamMessage(parentId, positron.LanguageRuntimeStreamName.Stdout, `Standard output: ${languageConfiguration}:2:2\n`);
+		this.simulateStreamMessage(parentId, positron.LanguageRuntimeStreamName.Stderr, `Standard error: ${packageJson}:2\n`);
+		this.simulateIdleState(parentId);
+	}
+
 	private simulateSuccessfulCodeExecution(parentId: string, code: string, output: string | undefined = undefined) {
 		this.simulateBusyState(parentId);
 		this.simulateInputMessage(parentId, code);
