@@ -15,9 +15,10 @@ import { PositronModalReactRenderer } from '../../../../../base/browser/positron
 import { PositronDynamicModalDialog } from '../../../../browser/positronComponents/positronDynamicModalDialog/positronDynamicModalDialog.js';
 import { DestructiveTwoButtonFooter } from '../../../../browser/positronComponents/positronDynamicModalDialog/components/destructiveTwoButtonFooter.js';
 import { ThreeButtonFooter } from '../../../../browser/positronComponents/positronDynamicModalDialog/components/threeButtonFooter.js';
-import { RadioGroup } from '../../../../browser/positronComponents/positronModalDialog/components/radioGroup.js';
-import { RadioButtonItem } from '../../../../browser/positronComponents/positronModalDialog/components/radioButton.js';
-import { ILanguageRuntimeMetadata, ILanguageRuntimeService } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { DropDownListBox } from '../../../../browser/positronComponents/dropDownListBox/dropDownListBox.js';
+import { InterpreterEntry } from '../../../../browser/positronNewFolderFlow/components/steps/interpreterEntry.js';
+import { interpretersToDropdownItems } from '../../../../browser/positronNewFolderFlow/utilities/interpreterDropDownUtils.js';
+import { comparePickerRuntimes, ILanguageRuntimeMetadata, ILanguageRuntimeService } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
 import { IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { isSameMinorVersion, recommendReplacement } from './replacementInterpreter.js';
 
@@ -37,6 +38,10 @@ interface MissingInterpreterModalProps {
 const MissingInterpreterModal = ({ renderer, sessionName, saved, candidates, onChoose }: MissingInterpreterModalProps) => {
 	const [recommended] = useState(() => recommendReplacement(saved, candidates));
 	const [selected, setSelected] = useState(recommended);
+	// Sorted by source because the list separates runs of the same source.
+	const [entries] = useState(() => interpretersToDropdownItems(
+		[...candidates].sort((a, b) => a.runtimeSource.localeCompare(b.runtimeSource) || comparePickerRuntimes(a, b)),
+		recommended?.runtimeId));
 
 	const choose = (choice: MissingInterpreterChoice | undefined) => {
 		onChoose(choice);
@@ -57,20 +62,17 @@ const MissingInterpreterModal = ({ renderer, sessionName, saved, candidates, onC
 		</div> :
 		<div className='missing-interpreter'>
 			<p>{missing}</p>
-			<p id='missing-interpreter-choose'>{localize('positron.missingInterpreter.choose',
-				"Choose another {0} interpreter to resume it with:", saved.languageName)}</p>
-			<RadioGroup
-				entries={candidates.map(runtime => new RadioButtonItem({
-					identifier: runtime.runtimeId,
-					title: runtime === recommended ?
-						localize('positron.missingInterpreter.recommended', "{0} (Recommended)", runtime.runtimeName) :
-						runtime.runtimeName,
-				}))}
-				initialSelectionId={recommended?.runtimeId}
-				labelledBy='missing-interpreter-choose'
-				name='missing-interpreter'
-				onSelectionChanged={id => setSelected(candidates.find(runtime => runtime.runtimeId === id))}
-			/>
+			<label className='missing-interpreter-choose'>
+				{localize('positron.missingInterpreter.choose',
+					"Choose another {0} interpreter to resume it with:", saved.languageName)}
+				<DropDownListBox
+					createItem={item => <InterpreterEntry interpreterInfo={item.options.value} />}
+					entries={entries}
+					selectedIdentifier={selected?.runtimeId}
+					title={localize('positron.missingInterpreter.select', "Select an interpreter")}
+					onSelectionChanged={item => setSelected(candidates.find(runtime => runtime.runtimeId === item.options.identifier))}
+				/>
+			</label>
 			{selected && !isSameMinorVersion(selected, saved) &&
 				<div className='missing-interpreter-warning' role='status'>
 					<span aria-hidden='true' className='codicon codicon-warning' />

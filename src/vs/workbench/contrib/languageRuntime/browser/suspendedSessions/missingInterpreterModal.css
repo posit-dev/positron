@@ -14,6 +14,12 @@
 	margin: 0;
 }
 
+.missing-interpreter .missing-interpreter-choose {
+	display: flex;
+	flex-direction: column;
+	gap: var(--vscode-spacing-size60);
+}
+
 .missing-interpreter .missing-interpreter-warning {
 	display: flex;
 	gap: var(--vscode-spacing-size60);
