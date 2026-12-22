@@ -15,10 +15,11 @@ import { ActionBars } from './actionBars.js';
 import { PositronVariablesProps } from '../positronVariables.js';
 import { VariablesInstance } from './variablesInstance.js';
 import { usePositronVariablesContext } from '../positronVariablesContext.js';
-import { DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
 import { ProgressBar } from '../../../../../base/browser/ui/progressbar/progressbar.js';
 import { RuntimeClientStatus } from '../../../../services/languageRuntime/common/languageRuntimeClientInstance.js';
 import { RuntimeStartupPhase } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
+import { ILanguageRuntimeSession } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { useEventState } from '../../../../../base/browser/ui/react/useEventState.js';
 import { VariablesEmpty } from './variablesEmpty.js';
@@ -102,9 +103,9 @@ export const VariablesCore = (props: VariablesCoreProps) => {
 			}
 
 			// Show how much of a resumed session's saved state has loaded.
-			const session = positronVariablesContext.activePositronVariablesInstance.session;
-			if (session.onDidChangeRestoreProgress) {
-				disposables.add(session.onDidChangeRestoreProgress(progress => {
+			const restoreListener = disposables.add(new MutableDisposable());
+			const watchRestore = (session: ILanguageRuntimeSession) => {
+				restoreListener.value = session.onDidChangeRestoreProgress?.(progress => {
 					if (progress?.state !== 'loading' || !progress.total_bytes || !progressRef.current) {
 						clearProgressBar();
 						return;
@@ -116,8 +117,10 @@ export const VariablesCore = (props: VariablesCoreProps) => {
 						progressBar.total(progress.total_bytes);
 					}
 					progressBar.setWorked(progress.loaded_bytes);
-				}));
-			}
+				});
+			};
+			watchRestore(positronVariablesContext.activePositronVariablesInstance.session);
+			disposables.add(positronVariablesContext.activePositronVariablesInstance.onDidChangeSession(watchRestore));
 		}
 
 		return () => {

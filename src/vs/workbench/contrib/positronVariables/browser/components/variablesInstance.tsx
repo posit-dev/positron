@@ -165,10 +165,9 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 	const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
 	const [focused, setFocused] = useState(false);
 	const [clientState, setClientState] = useState(props.positronVariablesInstance.state);
-	const [suspended, setSuspended] = useState(
-		props.positronVariablesInstance.session.getRuntimeState() === RuntimeState.Suspended);
-	const [restoreProgress, setRestoreProgress] = useState<IRuntimeRestoreProgress | undefined>(
-		props.positronVariablesInstance.session.restoreProgress);
+	const [session, setSession] = useState(props.positronVariablesInstance.session);
+	const [suspended, setSuspended] = useState(() => session.getRuntimeState() === RuntimeState.Suspended);
+	const [restoreProgress, setRestoreProgress] = useState<IRuntimeRestoreProgress | undefined>(session.restoreProgress);
 	const [, setScrollOffset, scrollOffsetRef] = useStateRef(0);
 	const [, setScrollState, scrollStateRef] = useStateRef<number[] | undefined>(undefined);
 
@@ -212,16 +211,11 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 			setClientState(state);
 		}));
 
-		// Track whether the session is suspended and how its restore is going.
-		const session = props.positronVariablesInstance.session;
-		disposableStore.add(session.onDidChangeRuntimeState(state => {
-			setSuspended(state === RuntimeState.Suspended);
+		// Follow the instance when it moves to another session object.
+		setSession(props.positronVariablesInstance.session);
+		disposableStore.add(props.positronVariablesInstance.onDidChangeSession(session => {
+			setSession(session);
 		}));
-		if (session.onDidChangeRestoreProgress) {
-			disposableStore.add(session.onDidChangeRestoreProgress(progress => {
-				setRestoreProgress(progress);
-			}));
-		}
 
 		// Register listener to drive focus inside the variable tree
 		disposableStore.add(props.positronVariablesInstance.onFocusElement(state => {
@@ -239,6 +233,22 @@ export const VariablesInstance = (props: VariablesInstanceProps) => {
 		scrollStateRef,
 		setScrollState
 	]);
+
+	// Track whether the session is suspended and how its restore is going.
+	useEffect(() => {
+		const disposableStore = new DisposableStore();
+		setSuspended(session.getRuntimeState() === RuntimeState.Suspended);
+		setRestoreProgress(session.restoreProgress);
+		disposableStore.add(session.onDidChangeRuntimeState(state => {
+			setSuspended(state === RuntimeState.Suspended);
+		}));
+		if (session.onDidChangeRestoreProgress) {
+			disposableStore.add(session.onDidChangeRestoreProgress(progress => {
+				setRestoreProgress(progress);
+			}));
+		}
+		return () => disposableStore.dispose();
+	}, [session]);
 
 	// Width useEffect hook.
 	useEffect(() => {

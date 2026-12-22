@@ -110,6 +110,21 @@ describe('VariablesInstance', () => {
 		expect(executeCommand).toHaveBeenCalledWith(RESUME_SESSION_COMMAND_ID, 'r');
 	});
 
+	it('follows the instance to a new session object', () => {
+		const [instance] = renderInstances(['r'], 'r', RuntimeState.Suspended);
+
+		act(() => instance.setRuntimeSession(stubInterface<ILanguageRuntimeSession>({
+			sessionId: 'r',
+			getRuntimeState: () => RuntimeState.Idle,
+			onDidChangeRuntimeState: Event.None,
+			restore: undefined,
+			restoreProgress: undefined,
+			onDidChangeRestoreProgress: undefined,
+		})));
+
+		expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument();
+	});
+
 	it('describes the saved objects instead of loading while suspended', async () => {
 		renderInstances(['r'], 'r', RuntimeState.Suspended);
 

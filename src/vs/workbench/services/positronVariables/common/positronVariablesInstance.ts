@@ -104,6 +104,11 @@ export class PositronVariablesInstance extends Disposable implements IPositronVa
 	private _variablesClient?: VariablesClientInstance;
 
 	/**
+	 * The onDidChangeSession event emitter.
+	 */
+	private readonly _onDidChangeSessionEmitter = this._register(new Emitter<ILanguageRuntimeSession>());
+
+	/**
 	 * The onDidChangeEntries event emitter.
 	 */
 	private readonly _onDidChangeEntriesEmitter = this._register(new Emitter<VariableEntry[]>);
@@ -252,6 +257,11 @@ export class PositronVariablesInstance extends Disposable implements IPositronVa
 		// Update entries to trigger onDidChangeEntries event
 		this.updateEntries();
 	}
+
+	/**
+	 * onDidChangeSession event.
+	 */
+	readonly onDidChangeSession: Event<ILanguageRuntimeSession> = this._onDidChangeSessionEmitter.event;
 
 	/**
 	 * onDidChangeEntries event.
@@ -463,6 +473,8 @@ export class PositronVariablesInstance extends Disposable implements IPositronVa
 
 		// Attach the runtime.
 		this.attachRuntime();
+
+		this._onDidChangeSessionEmitter.fire(session);
 	}
 
 	/**

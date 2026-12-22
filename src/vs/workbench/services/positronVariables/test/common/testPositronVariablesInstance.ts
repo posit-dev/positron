@@ -17,6 +17,11 @@ export class TestPositronVariablesInstance extends Disposable implements IPositr
 	//#region Private Properties
 
 	/**
+	 * The onDidChangeSession event emitter.
+	 */
+	private readonly _onDidChangeSessionEmitter = this._register(new Emitter<ILanguageRuntimeSession>());
+
+	/**
 	 * The onDidChangeEntries event emitter.
 	 */
 	private readonly _onDidChangeEntriesEmitter = this._register(new Emitter<VariableEntry[]>());
@@ -68,7 +73,7 @@ export class TestPositronVariablesInstance extends Disposable implements IPositr
 	 * @param session The language runtime session.
 	 */
 	constructor(
-		readonly session: ILanguageRuntimeSession,
+		private _session: ILanguageRuntimeSession,
 		private _grouping: PositronVariablesGrouping = PositronVariablesGrouping.None,
 		private _sorting: PositronVariablesSorting = PositronVariablesSorting.Name,
 		private _highlightRecent: boolean = false
@@ -77,6 +82,26 @@ export class TestPositronVariablesInstance extends Disposable implements IPositr
 	}
 
 	//#region IPositronVariablesInstance Implementation
+
+	/**
+	 * Gets the session.
+	 */
+	get session(): ILanguageRuntimeSession {
+		return this._session;
+	}
+
+	/**
+	 * onDidChangeSession event.
+	 */
+	readonly onDidChangeSession = this._onDidChangeSessionEmitter.event;
+
+	/**
+	 * Moves the instance to another session.
+	 */
+	setRuntimeSession(session: ILanguageRuntimeSession): void {
+		this._session = session;
+		this._onDidChangeSessionEmitter.fire(session);
+	}
 
 	/**
 	 * Gets the state.

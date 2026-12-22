@@ -71,6 +71,11 @@ export interface IPositronVariablesInstance {
 	readonly session: ILanguageRuntimeSession;
 
 	/**
+	 * Event that fires when the instance moves to another session object.
+	 */
+	readonly onDidChangeSession: Event<ILanguageRuntimeSession>;
+
+	/**
 	 * Gets the top-level variable items currently known for this session.
 	 */
 	readonly variableItems: IVariableItem[];

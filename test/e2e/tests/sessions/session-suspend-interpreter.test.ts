@@ -54,6 +54,7 @@ test.describe('Sessions: Resume with another interpreter', {
 			});
 
 			await variables.expectVariableToBe('x', '42');
+			await expect(page.getByTestId(`variables-${id}`).getByText('This session is suspended.')).toHaveCount(0);
 			await console.executeCode('Python', 'import sys; print(x + 1, ".venv" in sys.prefix)');
 			await console.waitForConsoleContents('43 False');
 		} finally {
