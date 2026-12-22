@@ -3,7 +3,6 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { transaction } from '../../../../base/common/observable.js';
 import { Codicon } from '../../../../base/common/codicons.js';
@@ -66,7 +65,7 @@ export interface IHistorySuggestionOptions {
 	/** When the session's current process started, in milliseconds since the Epoch */
 	readonly sessionStart: number | undefined;
 
-	/** Inputs, without trailing whitespace, never to suggest */
+	/** Inputs never to suggest, as keyed by `hiddenSuggestionKey` */
 	readonly hidden: ReadonlySet<string>;
 }
 
@@ -77,11 +76,21 @@ const HIDDEN_SUGGESTIONS_STORAGE_KEY = 'positron.console.hiddenSuggestions';
 const MAX_HIDDEN_SUGGESTIONS = 500;
 
 /**
+ * Gets the key under which an input is hidden from suggestions.
+ *
+ * @param input The input.
+ * @returns The input with LF line endings and no trailing whitespace.
+ */
+function hiddenSuggestionKey(input: string): string {
+	return input.replace(/\r\n?/g, '\n').trimEnd();
+}
+
+/**
  * Gets the inputs never to suggest in a language.
  *
  * @param storageService The storage service.
  * @param languageId The language.
- * @returns The inputs, without trailing whitespace, oldest hidden first.
+ * @returns The inputs, as keyed by `hiddenSuggestionKey`, oldest hidden first.
  */
 export function getHiddenSuggestions(storageService: IStorageService, languageId: string): string[] {
 	return storageService.getObject<Record<string, string[]>>(HIDDEN_SUGGESTIONS_STORAGE_KEY, StorageScope.PROFILE, {})[languageId] ?? [];
@@ -96,8 +105,8 @@ export function getHiddenSuggestions(storageService: IStorageService, languageId
  */
 export function hideSuggestion(storageService: IStorageService, languageId: string, input: string) {
 	const all = storageService.getObject<Record<string, string[]>>(HIDDEN_SUGGESTIONS_STORAGE_KEY, StorageScope.PROFILE, {});
-	const trimmed = input.trimEnd();
-	all[languageId] = [...(all[languageId] ?? []).filter(hidden => hidden !== trimmed), trimmed].slice(-MAX_HIDDEN_SUGGESTIONS);
+	const key = hiddenSuggestionKey(input);
+	all[languageId] = [...(all[languageId] ?? []).filter(hidden => hidden !== key), key].slice(-MAX_HIDDEN_SUGGESTIONS);
 	storageService.store(HIDDEN_SUGGESTIONS_STORAGE_KEY, all, StorageScope.PROFILE, StorageTarget.MACHINE);
 }
 
@@ -134,7 +143,7 @@ export function registerHistoryInlineCompletionsProvider(
 					EndOfLinePreference.LF
 				);
 				const options = getOptions();
-				const visible = (inputs: string[]) => inputs.filter(input => !options.hidden.has(input.trimEnd()));
+				const visible = (inputs: string[]) => inputs.filter(input => !options.hidden.has(hiddenSuggestionKey(input)));
 				let suggestions: string[] = [];
 				if (prefix.trim().length >= options.minPrefixLength) {
 					suggestions = visible(findHistorySuggestions(getEntries(), prefix, Date.now(), options.maxLines, options.sessionId, options.sessionStart));
@@ -184,17 +193,9 @@ export function getLanguageInputEntries(
 /**
  * Suggests inline completions in a Console input from the Console language's
  * input history and from open files, and suggests the next command when the
- * input is empty and the prompt has been ready for the suggestion delay.
+ * input is empty and the prompt is ready.
  */
 export class ConsoleInlineSuggestions extends Disposable {
-	/** Whether the prompt has been ready for the suggestion delay */
-	private _promptIdle = false;
-
-	/** Marks the prompt idle once it has been ready for the suggestion delay */
-	private readonly _idleScheduler = this._register(new RunOnceScheduler(() => {
-		this._promptIdle = true;
-		this.suggestNextCommand();
-	}, 0));
 
 	/**
 	 * Constructor.
@@ -232,8 +233,8 @@ export class ConsoleInlineSuggestions extends Disposable {
 
 		// Suggestions are otherwise requested only as the user types.
 		this._register(_editor.onDidFocusEditorText(() => this.suggestNextCommand()));
-		this._register(_consoleInstance.onDidChangeState(() => this.updatePromptIdle()));
-		this.updatePromptIdle();
+		this._register(_consoleInstance.onDidChangeState(() => this.suggestNextCommand()));
+		this.suggestNextCommand();
 	}
 
 	/**
@@ -260,7 +261,8 @@ export class ConsoleInlineSuggestions extends Disposable {
 	getOptions(): IHistorySuggestionOptions {
 		const config = this._configurationService;
 		return {
-			suggestNextCommand: config.getValue<boolean>(suggestNextCommandSettingId) === true && this._promptIdle,
+			suggestNextCommand: config.getValue<boolean>(suggestNextCommandSettingId) === true &&
+				this._consoleInstance.state === PositronConsoleState.Ready,
 			maxLines: config.getValue<number>(inlineSuggestionsMaxLinesSettingId),
 			includeFiles: config.getValue<string>(inlineSuggestionsSettingId) === 'historyAndFiles',
 			minPrefixLength: config.getValue<number>(inlineSuggestionsMinCharactersSettingId),
@@ -304,29 +306,17 @@ export class ConsoleInlineSuggestions extends Disposable {
 	}
 
 	/**
-	 * Restarts the wait for the prompt to be idle when the Console becomes
-	 * ready, and stops it otherwise.
-	 */
-	private updatePromptIdle() {
-		this._promptIdle = false;
-		if (this._consoleInstance.state === PositronConsoleState.Ready) {
-			this._idleScheduler.schedule(this.getOptions().delayMs);
-		} else {
-			this._idleScheduler.cancel();
-		}
-	}
-
-	/**
 	 * Asks for an inline suggestion of the next command when the focused
-	 * input is empty and the prompt is idle.
+	 * input is empty, the prompt is ready, and no suggestion is shown. The
+	 * request waits for the suggestion delay, like those made while typing.
 	 */
 	private suggestNextCommand() {
-		if (this._promptIdle &&
+		if (this._consoleInstance.state === PositronConsoleState.Ready &&
 			this._editor.hasTextFocus() &&
 			this._editor.getOption(EditorOption.inlineSuggest).enabled &&
 			this._editor.getModel()?.getValueLength() === 0) {
 			const model = InlineCompletionsController.get(this._editor)?.model.get();
-			if (model) {
+			if (model && !model.state.get()?.inlineSuggestion) {
 				// Clear the result of any earlier request for the empty input,
 				// which the model would otherwise reuse instead of fetching.
 				transaction(tx => {
@@ -343,7 +333,7 @@ export class ConsoleInlineSuggestions extends Disposable {
  * accepted.
  *
  * @param model The inline completions model.
- * @returns The input, with LF line endings; undefined when no suggestion is shown.
+ * @returns The input; undefined when no suggestion is shown.
  */
 export function getShownSuggestion(model: InlineCompletionsModel): string | undefined {
 	const action = model.state.get()?.inlineSuggestion?.action;
@@ -351,8 +341,7 @@ export function getShownSuggestion(model: InlineCompletionsModel): string | unde
 		return undefined;
 	}
 	return new TextEdit([action.textReplacement])
-		.apply(new StringText(model.textModel.getValue(EndOfLinePreference.LF)))
-		.replace(/\r\n?/g, '\n');
+		.apply(new StringText(model.textModel.getValue(EndOfLinePreference.LF)));
 }
 
 /**

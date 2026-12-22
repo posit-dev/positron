@@ -61,7 +61,7 @@ describe('registerHistoryInlineCompletionsProvider', () => {
 			model,
 			() => entries,
 			() => ({ suggestNextCommand, maxLines: 3, includeFiles: true, minPrefixLength: 3, delayMs: 50, sessionId: 's1', sessionStart: 0, hidden }),
-			async prefix => ['summary(mtcars)', 'summary(iris)'].filter(statement => statement.startsWith(prefix))
+			async prefix => ['summary(mtcars)', 'summary(iris)', 'str(\r\n\tiris)'].filter(statement => statement.startsWith(prefix))
 		));
 		return { languageFeatures, model };
 	}
@@ -104,13 +104,14 @@ describe('registerHistoryInlineCompletionsProvider', () => {
 	});
 
 	it('does not suggest hidden inputs from history, open files, or as the next command', async () => {
-		const hidden = new Set(['summary(mtcars)', 'summary(iris)']);
+		const hidden = new Set(['summary(mtcars)', 'summary(iris)', 'str(\n\tiris)']);
 		const results = await Promise.all([
 			provide('summ', new Position(1, 5), true, hidden),
 			provide('summary(i', new Position(1, 10), true, hidden),
 			provide('', new Position(1, 1), true, hidden),
+			provide('str', new Position(1, 4), true, hidden),
 		]);
-		expect(results).toEqual([undefined, undefined, undefined]);
+		expect(results).toEqual([undefined, undefined, undefined, undefined]);
 	});
 
 	it('applies only to its own model', () => {
@@ -176,7 +177,7 @@ describe('ConsoleInlineSuggestions', () => {
 
 	it('reads its options from the Console settings', () => {
 		expect(setup().getOptions()).toEqual({
-			suggestNextCommand: false,
+			suggestNextCommand: true,
 			maxLines: 5,
 			includeFiles: true,
 			minPrefixLength: 2,
@@ -187,30 +188,22 @@ describe('ConsoleInlineSuggestions', () => {
 		});
 	});
 
-	it('hides inputs of its own language, once each, without trailing whitespace', () => {
+	it('hides inputs of its own language, once each, with LF line endings and without trailing whitespace', () => {
 		const suggestions = setup();
 		hideSuggestion(suggestions.storageService, 'r', 'x <- 1\n');
 		hideSuggestion(suggestions.storageService, 'python', 'y = 2');
 		hideSuggestion(suggestions.storageService, 'r', 'x <- 1');
-		expect([...suggestions.getOptions().hidden]).toEqual(['x <- 1']);
+		hideSuggestion(suggestions.storageService, 'r', 'f(\r\n1)');
+		expect([...suggestions.getOptions().hidden]).toEqual(['x <- 1', 'f(\n1)']);
 	});
 
-	describe('next command', () => {
-		beforeEach(() => vi.useFakeTimers());
-		afterEach(() => vi.useRealTimers());
-
-		it('is suggested only once the prompt has been ready for the delay', () => {
-			const suggestions = setup({ state: PositronConsoleState.Busy });
-			vi.advanceTimersByTime(100);
-			const busy = suggestions.getOptions().suggestNextCommand;
-			suggestions.setState(PositronConsoleState.Ready);
-			vi.advanceTimersByTime(99);
-			const early = suggestions.getOptions().suggestNextCommand;
-			vi.advanceTimersByTime(1);
-			const idle = suggestions.getOptions().suggestNextCommand;
-			suggestions.setState(PositronConsoleState.Busy);
-			expect([busy, early, idle, suggestions.getOptions().suggestNextCommand]).toEqual([false, false, true, false]);
-		});
+	it('suggests the next command only while the prompt is ready', () => {
+		const suggestions = setup({ state: PositronConsoleState.Busy });
+		const busy = suggestions.getOptions().suggestNextCommand;
+		suggestions.setState(PositronConsoleState.Ready);
+		const ready = suggestions.getOptions().suggestNextCommand;
+		suggestions.setState(PositronConsoleState.Busy);
+		expect([busy, ready, suggestions.getOptions().suggestNextCommand]).toEqual([false, true, false]);
 	});
 
 	it('suggests from history entries of the current debug state', () => {
@@ -231,7 +224,7 @@ describe('ConsoleInlineSuggestions', () => {
 });
 
 describe('ConsoleInlineSuggestions with an inline completions model', () => {
-	it('suggests the next command only once the prompt is idle, even after an earlier request returned nothing', async () => {
+	it('suggests the next command once the prompt has been ready for the delay, even after an earlier request returned nothing', async () => {
 		const fit = { when: Date.now(), input: 'm <- lm(mpg ~ wt, mtcars)', sessionId: 's1', started: 7 };
 		const summary = { when: Date.now(), input: 'summary(mtcars)', sessionId: 's1', started: 7 };
 		const entries = [fit, summary, fit, summary, fit, summary, fit];
@@ -269,10 +262,11 @@ describe('ConsoleInlineSuggestions with an inline completions model', () => {
 			state = PositronConsoleState.Ready;
 			onDidChangeState.fire(state);
 			await timeout(50);
-			await model.trigger();
 			const early = getShownSuggestion(model);
+			await timeout(100);
+			const shown = getShownSuggestion(model);
 			await timeout(1000);
-			expect([busy, early, getShownSuggestion(model)]).toEqual([undefined, undefined, 'summary(mtcars)']);
+			expect([busy, early, shown]).toEqual([undefined, undefined, 'summary(mtcars)']);
 		});
 	});
 });

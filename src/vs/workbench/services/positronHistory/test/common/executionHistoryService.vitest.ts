@@ -1025,6 +1025,21 @@ describe('ExecutionHistoryService', () => {
 			}
 		});
 
+		it('keeps the start of a reconnected session that restarted after its last input', () => {
+			vi.useFakeTimers({ toFake: ['Date'], now: 1 });
+			try {
+				const session = startSession();
+				run(session, 'exec-1', 'library(dplyr)', false);
+				vi.setSystemTime(2);
+				session.onDidChangeRuntimeStateEmitter.fire(RuntimeState.Restarting);
+				vi.setSystemTime(3);
+				runtimeSessionService.onWillStartSessionEmitter.fire({ session: createSession('test-session-errors'), startMode: RuntimeStartMode.Reconnecting, hasConsole: true, activate: false });
+				expect(executionHistoryService.getSessionStart('test', 'test-session-errors')).toBe(2);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
 		it('records each input once after the session restarts', () => {
 			const session = startSession();
 			runtimeSessionService.onWillStartSessionEmitter.fire({ session, startMode: RuntimeStartMode.Restarting, hasConsole: true, activate: false });
