@@ -577,7 +577,7 @@ export class PositronHelpService extends Disposable implements IPositronHelpServ
 		// Ignore navigations from anything but the current help entry. A hidden
 		// help entry's webview can still be alive and posting messages.
 		const currentHelpEntry = this._helpEntries[this._helpEntryIndex];
-		if (currentHelpEntry !== fromHelpEntry || currentHelpEntry === this._endedHelpEntry) {
+		if (currentHelpEntry !== fromHelpEntry || currentHelpEntry === this._endedHelpEntry || currentHelpEntry.targetUrl === toTargetUrl) {
 			return;
 		}
 
@@ -751,11 +751,16 @@ export class PositronHelpService extends Disposable implements IPositronHelpServ
 	 * @param helpEntry The help entry to add.
 	 */
 	private addHelpEntry(helpEntry: HelpEntry) {
-		// If the help entry being added matches the current help entry, don't open it again.
 		// Help entries are identified by their target URL: the source URL they
 		// load from isn't resolved until the entry loads, and it changes when
 		// the extension host restarts.
-		if (this._helpEntries[this._helpEntryIndex]?.targetUrl === helpEntry.targetUrl) {
+		const current = this._helpEntries[this._helpEntryIndex];
+		if (current?.targetUrl === helpEntry.targetUrl) {
+			// R's ?? searches serve the latest results at a single URL. Replace
+			// the entry in place to refresh the view without changing history.
+			this._helpEntries[this._helpEntryIndex] = helpEntry;
+			this.disposeHelpEntry(current);
+			this.currentHelpEntryChanged();
 			return;
 		}
 
@@ -956,6 +961,10 @@ export class PositronHelpService extends Disposable implements IPositronHelpServ
 	}
 
 	showWelcomePage() {
+		if (this.currentHelpEntry?.targetUrl === 'welcome.html') {
+			return;
+		}
+
 		// Add the help entry. The welcome page is bundled rather than served by
 		// a runtime's help server, so its target URL is loaded as-is.
 		this.addHelpEntry(this.createHelpEntry(this._welcomeHTML, '', '', '', 'welcome.html'));
@@ -1066,7 +1075,7 @@ const SESSION_ENDED_STATES = [RuntimeState.Restarting, RuntimeState.Exiting, Run
  * @param path Path to the file that could not be read.
  * @returns HTML string that contains an error message.
  */
-const notFoundHelper = (error: any, path: string) => `<!DOCTYPE html><html><body><h1>Error Loading Help</h1><p>Cannot read ${path}:</p><p>${error}</body></html>`;
+const notFoundHelper = (error: unknown, path: string) => `<!DOCTYPE html><html><body><h1>Error Loading Help</h1><p>Cannot read ${path}:</p><p>${error}</body></html>`;
 
 
 // Export the Positron help service identifier.
