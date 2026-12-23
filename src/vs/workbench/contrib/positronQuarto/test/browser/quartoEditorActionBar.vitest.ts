@@ -5,7 +5,7 @@
 
 import { isIMenuItem, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { IContext } from '../../../../../platform/contextkey/common/contextkey.js';
-import '../../browser/quartoEditorActionBar.js';
+import { QUARTO_KERNEL_STATUS_WHEN } from '../../browser/quartoEditorActionBar.js';
 
 // The editor action bar evaluates these `when` clauses in each editor pane's
 // scoped context. The Quarto visual editor is a custom editor over the same
@@ -46,5 +46,15 @@ describe('Quarto editor action bar menu', () => {
 
 	it('shows only Run All in the visual editor', () => {
 		expect(visibleCommands(paneContext('quarto.visualEditor'))).toEqual(['quarto.runAllCells']);
+	});
+});
+
+describe('Quarto kernel status badge', () => {
+	it('shows in the source editor', () => {
+		expect(QUARTO_KERNEL_STATUS_WHEN?.evaluate(paneContext(''))).toBe(true);
+	});
+
+	it('hides in the visual editor', () => {
+		expect(QUARTO_KERNEL_STATUS_WHEN?.evaluate(paneContext('quarto.visualEditor'))).toBe(false);
 	});
 });
