@@ -890,7 +890,8 @@ def _handle_completion(
 
     # Scan from the start of the document, since a string may have opened on an earlier line
     source_before_cursor = "".join(document.lines[: params.position.line]) + text_before_cursor
-    in_string_content = _is_in_string_content(source_before_cursor)
+    open_contexts = _open_contexts(source_before_cursor)
+    in_string_content = _is_in_string_content(open_contexts)
 
     # Nothing can go right after a closing quote, but typing one triggers completions
     if not in_string_content and text_before_cursor.endswith(("'", '"')):
@@ -931,7 +932,7 @@ def _handle_completion(
 
     # Check for integer key access pattern (e.g., x[ or x[12)
     int_key_match = _RE_INT_KEY_ACCESS.search(text_before_cursor)
-    if int_key_match and not dict_key_match:
+    if int_key_match and not dict_key_match and not in_string_content:
         items.extend(
             _get_int_key_completions(
                 server,
@@ -940,7 +941,6 @@ def _handle_completion(
             )
         )
 
-    subscript_match = dict_key_match or int_key_match
     if in_string_content:
         # Check for os.getenv() completions (e.g., os.getenv(" or os.getenv(key=")
         getenv_items = _get_getenv_completions(
@@ -953,14 +953,19 @@ def _handle_completion(
         items.extend(col_name_items)
 
         # Check for path completions in bare string literals (not subscript access, not getenv, not columns)
-        if not subscript_match and not getenv_items and not col_name_items:
+        if (
+            _is_in_path_string(open_contexts, text_before_cursor)
+            and not dict_key_match
+            and not getenv_items
+            and not col_name_items
+        ):
             path_items = _get_path_completions(
                 server, text_before_cursor, text_after_cursor, params.position
             )
             if path_items:
                 _set_completion_priority(path_items)
                 return types.CompletionList(is_incomplete=False, items=path_items)
-    elif not subscript_match:
+    elif not dict_key_match and not int_key_match:
         if in_attribute_position:
             items.extend(_get_attribute_completions(server, text_before_cursor))
         elif trimmed_line.startswith((_LINE_MAGIC_PREFIX, _CELL_MAGIC_PREFIX)):
@@ -1772,12 +1777,24 @@ def _is_inside_string(text: str) -> bool:
     return bool(_open_contexts(text))
 
 
-def _is_in_string_content(text: str) -> bool:
+def _is_in_string_content(contexts: list[_OpenContext]) -> bool:
     """Check if cursor is in the text of a string literal, not in an f-string expression."""
-    contexts = _open_contexts(text)
     if not contexts:
         return False
     return isinstance(contexts[-1], _OpenString) or contexts[-1] is _Nesting.FORMAT_SPEC
+
+
+def _is_in_path_string(contexts: list[_OpenContext], text_before_cursor: str) -> bool:
+    """Check if cursor is in a string that could hold a path.
+
+    The last quote on the line must be the one that opened the string. That excludes triple-quoted
+    strings, like docstrings, and text after another quote character, like in `"don't`.
+    """
+    sc = _parse_string_context(text_before_cursor)
+    if sc is None or not contexts:
+        return False
+    context = contexts[-1]
+    return isinstance(context, _OpenString) and context.quote == sc.quote_char
 
 
 def _is_series_like(obj: Any) -> bool:

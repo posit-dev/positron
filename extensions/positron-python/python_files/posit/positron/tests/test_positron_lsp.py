@@ -1423,6 +1423,37 @@ class TestCompletions:
         character = source.rindex('"') + 1
         assert self._completions(server, text_document, character) == []
 
+    @pytest.mark.parametrize(
+        "source",
+        [
+            pytest.param('"""', id="opening_triple_quote"),
+            pytest.param("'''", id="opening_triple_single_quote"),
+            pytest.param('"""Doc."', id="first_closing_quote"),
+            pytest.param('"""Doc.""', id="second_closing_quote"),
+            pytest.param('"""\ndon\'', id="apostrophe_in_docstring"),
+            pytest.param("x = \"don'", id="apostrophe_in_string"),
+        ],
+    )
+    def test_no_paths_after_quote_in_string(self, source: str, tmp_path: Path) -> None:
+        """Test that typing a quote that doesn't open a single-line string doesn't offer paths."""
+        (tmp_path / "data.csv").touch()
+        server = create_test_server(root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
+
+    @pytest.mark.parametrize("source", ['x = "d[', 'x = "d[1', '"""\nd[1'])
+    def test_no_integer_keys_in_string(self, source: str, tmp_path: Path) -> None:
+        """Test that integer keys aren't offered in string text."""
+        server = create_test_server({"d": {1: "a", 2: "b"}}, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
+
+    def test_integer_keys_in_fstring_field(self) -> None:
+        """Test that integer keys are still offered in f-string fields."""
+        server = create_test_server({"d": {1: "a", 2: "b"}})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, 'f"{d[')
+        assert {c.label for c in self._completions(server, text_document)} == {"1", "2"}
+
     def test_no_paths_after_string(self, tmp_path: Path) -> None:
         """Test that file paths aren't offered in code after a string."""
         (tmp_path / "data.csv").touch()
