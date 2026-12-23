@@ -879,6 +879,10 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 				`(data: ${JSON.stringify(storedSessions)})`);
 		}
 
+		// Leave out the sessions the user deleted or moved from another window.
+		this._restoredSessions = this._restoredSessions.filter(session =>
+			!this._suspendStoreService.wasRemovedFromWorkspace(session.metadata.sessionId));
+
 		// Sort the console the user focused last to the top, then the rest by last
 		// used time, descending, so that the most recently used sessions are next.
 		this._restoredSessions.sort(compareRestoredSessions);
@@ -3260,7 +3264,9 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 							// The supervisor suspends sessions after the window closes, so a failure shows only now.
 							error: new Error(session.suspendedOnClose ?
 								nls.localize('positron.restoreSession.notSaved', "This session could not be restored. Its data may not have been saved when Positron closed.") :
-								`Session is no longer available`)
+								isSuspendedState(session.sessionState) ?
+									nls.localize('positron.restoreSession.suspendedMissing', "This suspended session could not be loaded. Its saved data may have been deleted or moved.") :
+									`Session is no longer available`)
 						};
 						this._onSessionRestoreFailure.fire(error);
 					}
@@ -3656,7 +3662,7 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 					lastUsed: session.lastUsed,
 					isLastActiveConsole: session.sessionId === lastActiveConsoleSessionId,
 					localWindowId: this._localWindowId,
-					suspendedOnClose: suspendOnClose && !!session.checkSuspend,
+					suspendedOnClose: suspendOnClose && !!session.checkSuspend && !isSuspendedState(session.getRuntimeState()),
 				};
 
 				return metadata;

@@ -7,9 +7,21 @@ import { localize } from '../../../../nls.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
+import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { LanguageRuntimeSessionMode } from '../../languageRuntime/common/languageRuntimeService.js';
 import { IRuntimeSessionMetadata } from '../../runtimeSession/common/runtimeSessionService.js';
 import { IRestorableSuspendedSessionInfo, IRuntimeSuspendedSessionInfo, IRuntimeSuspendStoreInfo, IRuntimeSuspendStoreProvider, IRuntimeSuspendStoreService } from './runtimeSuspendStoreService.js';
+
+/**
+ * Storage key for the sessions that were deleted or adopted, oldest first:
+ * pairs of a session ID and the ID of the workspace that adopted it, or null
+ * if it was deleted.
+ */
+const REMOVED_SESSIONS_KEY = 'positron.suspendStore.removedSessions';
+
+/** The most removed sessions to remember. */
+const MAX_REMOVED_SESSIONS = 500;
 
 export class RuntimeSuspendStoreService extends Disposable implements IRuntimeSuspendStoreService {
 	declare readonly _serviceBrand: undefined;
@@ -19,6 +31,13 @@ export class RuntimeSuspendStoreService extends Disposable implements IRuntimeSu
 
 	private readonly _onDidChangeStore = this._register(new Emitter<void>());
 	readonly onDidChangeStore = this._onDidChangeStore.event;
+
+	constructor(
+		@IStorageService private readonly _storageService: IStorageService,
+		@IWorkspaceContextService private readonly _workspaceContextService: IWorkspaceContextService,
+	) {
+		super();
+	}
 
 	get hasProvider(): boolean {
 		return !!this._provider;
@@ -47,6 +66,7 @@ export class RuntimeSuspendStoreService extends Disposable implements IRuntimeSu
 
 	async deleteSuspendedSession(sessionId: string): Promise<void> {
 		await this.provider().deleteSuspendedSession(sessionId);
+		this.recordRemoval(sessionId, null);
 	}
 
 	async adoptSuspendedSession(sessionId: string): Promise<IRestorableSuspendedSessionInfo> {
@@ -58,11 +78,29 @@ export class RuntimeSuspendStoreService extends Disposable implements IRuntimeSu
 				"{0} can't be opened in this window.", record?.sessionName ?? sessionId));
 		}
 		await provider.adoptSuspendedSession(sessionId);
+		this.recordRemoval(sessionId, this._workspaceContextService.getWorkspace().id);
 		return { ...record, runtimeMetadata: record.runtimeMetadata, sessionMetadata: record.sessionMetadata };
+	}
+
+	wasRemovedFromWorkspace(sessionId: string): boolean {
+		const workspaceId = this.removedSessions().get(sessionId);
+		return workspaceId !== undefined && workspaceId !== this._workspaceContextService.getWorkspace().id;
 	}
 
 	async updateSessionMetadata(sessionId: string, sessionMetadata: IRuntimeSessionMetadata): Promise<void> {
 		await this.provider().updateSessionMetadata(sessionId, sessionMetadata);
+	}
+
+	private removedSessions(): Map<string, string | null> {
+		return new Map(this._storageService.getObject<[string, string | null][]>(REMOVED_SESSIONS_KEY, StorageScope.APPLICATION, []));
+	}
+
+	private recordRemoval(sessionId: string, workspaceId: string | null) {
+		const removed = this.removedSessions();
+		removed.delete(sessionId);
+		removed.set(sessionId, workspaceId);
+		this._storageService.store(REMOVED_SESSIONS_KEY, [...removed].slice(-MAX_REMOVED_SESSIONS),
+			StorageScope.APPLICATION, StorageTarget.MACHINE);
 	}
 
 	private provider(): IRuntimeSuspendStoreProvider {

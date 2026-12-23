@@ -4,6 +4,9 @@
  *--------------------------------------------------------------------------------------------*/
 
 import { Emitter } from '../../../../../base/common/event.js';
+import { IStorageService } from '../../../../../platform/storage/common/storage.js';
+import { IWorkspace, IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
+import { TestStorageService } from '../../../../test/common/workbenchTestServices.js';
 import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ensureNoLeakedDisposables } from '../../../../../test/vitest/vitestUtils.js';
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode } from '../../../languageRuntime/common/languageRuntimeService.js';
@@ -28,9 +31,15 @@ describe('RuntimeSuspendStoreService', () => {
 		};
 	}
 
+	function createService(storage: IStorageService, workspaceId: string) {
+		return disposables.add(new RuntimeSuspendStoreService(storage, stubInterface<IWorkspaceContextService>({
+			getWorkspace: () => stubInterface<IWorkspace>({ id: workspaceId }),
+		})));
+	}
+
 	function setup() {
 		const calls: string[] = [];
-		const service = disposables.add(new RuntimeSuspendStoreService());
+		const service = createService(disposables.add(new TestStorageService()), 'a');
 		const onDidChangeStore = disposables.add(new Emitter<void>());
 		const provider = stubInterface<IRuntimeSuspendStoreProvider>({
 			onDidChangeStore: onDidChangeStore.event,
@@ -87,6 +96,40 @@ describe('RuntimeSuspendStoreService', () => {
 
 		expect({ calls, sessionId: adopted.sessionMetadata.sessionId, runtimeId: adopted.runtimeMetadata.runtimeId })
 			.toEqual({ calls: ['adopt'], sessionId: 's1', runtimeId: 'r-1' });
+	});
+
+	it('tells each workspace whether a session was removed from it', async () => {
+		const { provider } = setup();
+		provider.deleteSuspendedSession = async () => { };
+		const storage = disposables.add(new TestStorageService());
+		const a = createService(storage, 'a');
+		const b = createService(storage, 'b');
+		disposables.add(a.registerProvider(provider));
+		disposables.add(b.registerProvider(provider));
+		const removedFrom = () => ({ a: a.wasRemovedFromWorkspace('s1'), b: b.wasRemovedFromWorkspace('s1') });
+
+		const untouched = removedFrom();
+		await b.adoptSuspendedSession('s1');
+		const adoptedByB = removedFrom();
+		await a.adoptSuspendedSession('s1');
+		const adoptedByA = removedFrom();
+		await b.deleteSuspendedSession('s1');
+
+		expect({ untouched, adoptedByB, adoptedByA, deleted: removedFrom() }).toEqual({
+			untouched: { a: false, b: false },
+			adoptedByB: { a: true, b: false },
+			adoptedByA: { a: false, b: true },
+			deleted: { a: true, b: true },
+		});
+	});
+
+	it('does not record a delete that failed', async () => {
+		const { service, provider } = setup();
+		provider.deleteSuspendedSession = async () => { throw new Error('failed'); };
+		disposables.add(service.registerProvider(provider));
+
+		await expect(service.deleteSuspendedSession('s1')).rejects.toThrow('failed');
+		expect(service.wasRemovedFromWorkspace('s1')).toBe(false);
 	});
 
 	it('refuses a notebook session without reassigning it', async () => {

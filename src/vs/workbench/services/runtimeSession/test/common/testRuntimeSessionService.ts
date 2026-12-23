@@ -65,7 +65,7 @@ export function createRuntimeServices(
 	instantiationService.stub(INotificationService, new TestNotificationService());
 	instantiationService.stub(IUpdateService, { updateActiveLanguages: () => { } });
 	instantiationService.stub(ILifecycleService, disposables.add(new TestLifecycleService()));
-	instantiationService.stub(IRuntimeSuspendStoreService, disposables.add(new RuntimeSuspendStoreService()));
+	instantiationService.stub(IRuntimeSuspendStoreService, disposables.add(instantiationService.createInstance(RuntimeSuspendStoreService)));
 	instantiationService.stub(IRuntimeSessionService, disposables.add(instantiationService.createInstance(RuntimeSessionService)));
 	instantiationService.stub(IExecutionHistoryService, { getExecutionEntries: () => [], pruneStorage: () => { }, deleteSessionHistory: () => { } });
 	return instantiationService;

@@ -107,6 +107,13 @@ export interface IRuntimeSuspendStoreService {
 	adoptSuspendedSession(sessionId: string): Promise<IRestorableSuspendedSessionInfo>;
 
 	/**
+	 * Whether the user deleted a suspended session, or moved it to another
+	 * workspace, from any window. This workspace's saved sessions may still
+	 * name it.
+	 */
+	wasRemovedFromWorkspace(sessionId: string): boolean;
+
+	/**
 	 * Replaces the metadata the supervisor keeps for a session, running or
 	 * suspended, as when its notebook moves.
 	 */

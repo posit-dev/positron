@@ -280,7 +280,7 @@ function startupTestContainer() {
 		.stub(IWorkbenchEnvironmentService, { remoteAuthority: undefined })
 		.stub(INotificationService, new TestNotificationService())
 		.stub(IRuntimeDiscoveryCache, {})
-		.stub(IRuntimeSuspendStoreService, { listSuspendedSessions: async () => [], getStoreInfo: async () => undefined });
+		.stub(IRuntimeSuspendStoreService, { listSuspendedSessions: async () => [], getStoreInfo: async () => undefined, wasRemovedFromWorkspace: () => false });
 }
 
 /** Replaces one of the session service's events. The container is rebuilt for each test, so this doesn't leak. */
@@ -2039,6 +2039,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			const earlier = saveConsole(RuntimeState.Suspended, undefined, 'earlier');
 			const later = saveConsole(RuntimeState.Suspended, undefined, 'later');
 			ctx.instantiationService.stub(IRuntimeSuspendStoreService, {
+				wasRemovedFromWorkspace: () => false,
 				listSuspendedSessions: async () => [
 					{ sessionId: earlier, suspendedAt: '2026-12-01T00:00:00Z' },
 					{ sessionId: later, suspendedAt: '2026-12-02T00:00:00Z' },
@@ -2087,7 +2088,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 					...record.sessionMetadata,
 				},
 			})));
-			ctx.instantiationService.stub(IRuntimeSuspendStoreService, { listSuspendedSessions });
+			ctx.instantiationService.stub(IRuntimeSuspendStoreService, { listSuspendedSessions, wasRemovedFromWorkspace: () => false });
 			vi.spyOn(TestRuntimeSessionManager.instance, 'restoreSession').mockImplementation(async (runtime, sessionMetadata) =>
 				ctx.disposables.add(new SuspendableTestSession(sessionMetadata, runtime, true)));
 			return listSuspendedSessions;
@@ -2178,9 +2179,10 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			expect([saved, 'user', 'idle', 'notebook'].map(isSuspended)).toEqual([false, true, true, undefined]);
 		});
 
-		it('says the data may be lost when a session to suspend on close is gone', async () => {
+		it('says why a session is gone', async () => {
 			saveConsole(RuntimeState.Idle, undefined, 'closed', true);
 			saveConsole(RuntimeState.Idle, undefined, 'live');
+			saveConsole(RuntimeState.Suspended, undefined, 'suspended');
 			vi.spyOn(ctx.get(IRuntimeSessionService), 'validateRuntimeSession').mockResolvedValue(false);
 			const failures: Record<string, string> = {};
 
@@ -2191,7 +2193,28 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			expect(failures).toEqual({
 				closed: 'This session could not be restored. Its data may not have been saved when Positron closed.',
 				live: 'Session is no longer available',
+				suspended: 'This suspended session could not be loaded. Its saved data may have been deleted or moved.',
 			});
+		});
+
+		it('silently leaves out the sessions removed from another window', async () => {
+			saveConsole(RuntimeState.Suspended, undefined, 'removed');
+			saveConsole(RuntimeState.Idle, undefined, 'removed-after-close', true);
+			saveConsole(RuntimeState.Suspended, undefined, 'kept');
+			ctx.instantiationService.stub(IRuntimeSuspendStoreService, {
+				listSuspendedSessions: async () => [],
+				wasRemovedFromWorkspace: sessionId => sessionId.startsWith('removed'),
+			});
+			const validate = vi.spyOn(ctx.get(IRuntimeSessionService), 'validateRuntimeSession');
+			const failed = vi.fn();
+
+			const { service, discovered } = openFolder();
+			ctx.disposables.add(service.onSessionRestoreFailure(failed));
+			await discovered;
+
+			expect((await service.getRestoredSessions()).map(session => session.metadata.sessionId)).toEqual(['kept']);
+			expect(validate.mock.calls.map(([, sessionId]) => sessionId)).toEqual(['kept']);
+			expect(failed).not.toHaveBeenCalled();
 		});
 
 		it('never resumes sessions in an empty window', async () => {
