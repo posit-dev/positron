@@ -294,7 +294,7 @@
   },
   "positron": {
     "binaryDependencies": {
-      "kallichore": "0.1.81"
+      "kallichore": "0.1.82"
     }
   },
   "extensionDependencies": [
