@@ -19,6 +19,30 @@ if [ ! -e "$LICENSE_SIBLING" ] && [ -d /positron-license ]; then
   ln -s /positron-license "$LICENSE_SIBLING" && echo "linked $LICENSE_SIBLING -> /positron-license"
 fi
 
+# The license key and the Playwright browsers live in the container's own filesystem, not on a volume,
+# so a recreated container needs them again even when its build is still good.
+LICENSE_DEST="/positron-license/pdol/target/debug/pdol_rsa"
+LICENSE_SRC="$(cd "$(dirname "$0")" && pwd)/license.txt"
+if [ -f "$LICENSE_SRC" ]; then
+  # Local path: PEM key file dropped in the (bind-mounted) workspace; gitignored.
+  mkdir -p "$(dirname "$LICENSE_DEST")"
+  cp "$LICENSE_SRC" "$LICENSE_DEST"
+  chmod 600 "$LICENSE_DEST"  # private key - not world-readable, even in this privileged container
+  echo "license installed from $LICENSE_SRC ($(wc -c < "$LICENSE_DEST") bytes)"
+elif [ -n "${POSITRON_DEV_LICENSE:-}" ]; then
+  # CI path: raw multi-line PEM injected as a real env var (e.g. GitHub secret).
+  mkdir -p "$(dirname "$LICENSE_DEST")"
+  printf '%s' "$POSITRON_DEV_LICENSE" > "$LICENSE_DEST"
+  chmod 600 "$LICENSE_DEST"  # private key - not world-readable, even in this privileged container
+  echo "license written to $LICENSE_DEST (from POSITRON_DEV_LICENSE env)"
+else
+  echo "WARNING: no license (add .devcontainer/ci-arm/license.txt); the server will be unlicensed"
+fi
+
+# shellcheck source=ensure-pnpm.sh
+. "$(dirname "$0")/ensure-pnpm.sh"
+(cd "$WS" && ensure_pnpm && pnpm exec playwright install) || echo "WARNING: playwright install failed; web tests need its browsers"
+
 # Confirm postgres reachable. The CI image lacks pg_isready, so fall back to a TCP check.
 if command -v pg_isready >/dev/null 2>&1; then
   pg_isready -h postgres -U "${E2E_POSTGRES_USER:-testuser}" -d postgres && echo "postgres reachable" || echo "WARNING: postgres not reachable"

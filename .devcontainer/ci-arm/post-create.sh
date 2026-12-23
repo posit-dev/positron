@@ -6,7 +6,7 @@ set -euo pipefail
 
 cd "${WORKSPACE_FOLDER:-$(cd "$(dirname "$0")/../.." && pwd)}"
 
-echo "==> [1/7] deps (pnpm)"
+echo "==> [1/5] deps (pnpm)"
 # shellcheck source=ensure-pnpm.sh
 . "$(dirname "$0")/ensure-pnpm.sh"
 ensure_pnpm
@@ -21,14 +21,11 @@ pnpm_config_frozen_lockfile=true pnpm install --frozen-lockfile
 # The e2e tests' install root, which the root install doesn't cover (see build/npm/dirs.ts).
 pnpm --dir test/e2e install --frozen-lockfile
 
-echo "==> [2/7] compile + electron (${POSITRON_CI_IMAGE_ARCH:-arm64})"
+echo "==> [2/5] compile + electron (${POSITRON_CI_IMAGE_ARCH:-arm64})"
 ELECTRON_ARCH="${POSITRON_CI_IMAGE_ARCH:-arm64}"
-pnpm exec npm-run-all --max_old_space_size=4095 -lp compile "electron ${ELECTRON_ARCH}"
+pnpm exec npm-run-all -lp compile "electron ${ELECTRON_ARCH}"
 
-echo "==> [3/7] playwright install"
-pnpm exec playwright install
-
-echo "==> [4/7] chrome-sandbox perms"
+echo "==> [3/5] chrome-sandbox perms"
 SANDBOX=.build/electron/chrome-sandbox
 if [ -f "$SANDBOX" ]; then
   sudo chown root "$SANDBOX"
@@ -38,30 +35,11 @@ else
   echo "WARNING: $SANDBOX not found; electron build may be incomplete"
 fi
 
-echo "==> [5/7] prelaunch"
+echo "==> [4/5] prelaunch"
 pnpm run prelaunch
 
-echo "==> [6/7] gulp node"
+echo "==> [5/5] gulp node"
 pnpm run gulp node
-
-echo "==> [7/7] license"
-LICENSE_DEST="/positron-license/pdol/target/debug/pdol_rsa"   # confirmed in Task 0 spike
-LICENSE_SRC="$(cd "$(dirname "$0")" && pwd)/license.txt"
-if [ -f "$LICENSE_SRC" ]; then
-  # Local path: PEM key file dropped in the (bind-mounted) workspace; gitignored.
-  mkdir -p "$(dirname "$LICENSE_DEST")"
-  cp "$LICENSE_SRC" "$LICENSE_DEST"
-  chmod 600 "$LICENSE_DEST"  # private key - not world-readable, even in this privileged container
-  echo "license installed from $LICENSE_SRC ($(wc -c < "$LICENSE_DEST") bytes)"
-elif [ -n "${POSITRON_DEV_LICENSE:-}" ]; then
-  # CI path: raw multi-line PEM injected as a real env var (e.g. GitHub secret).
-  mkdir -p "$(dirname "$LICENSE_DEST")"
-  printf '%s' "$POSITRON_DEV_LICENSE" > "$LICENSE_DEST"
-  chmod 600 "$LICENSE_DEST"  # private key - not world-readable, even in this privileged container
-  echo "license written to $LICENSE_DEST (from POSITRON_DEV_LICENSE env)"
-else
-  echo "WARNING: no license (add .devcontainer/ci-arm/license.txt); build will be unlicensed"
-fi
 
 echo "==> recording build state"
 "$(dirname "$0")/mark-build-state.sh"
