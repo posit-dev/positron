@@ -243,7 +243,7 @@ describe('PositronHelpService', () => {
 		});
 	});
 
-	describe('when a session ends', () => {
+	describe('runtime help history', () => {
 		let service: PositronHelpService;
 		let session: ILanguageRuntimeSession;
 		let endEvents: Emitter<ILanguageRuntimeExit>;
@@ -269,8 +269,10 @@ describe('PositronHelpService', () => {
 				dispose: () => { },
 			}));
 			const show = async (content: string) => {
+				const previous = service.currentHelpEntry;
 				helpEvents.fire({ content, kind: ShowHelpKind.Url, focus: false });
-				await vi.waitFor(() => expect(service.currentHelpEntry?.targetUrl).toBe(content));
+				await vi.waitFor(() => expect(service.currentHelpEntry).not.toBe(previous));
+				expect(service.currentHelpEntry.targetUrl).toBe(content);
 			};
 			// A session's help client closes before the session reports its exit.
 			const end = (reason: RuntimeExitReason) => {
@@ -284,6 +286,38 @@ describe('PositronHelpService', () => {
 			entries: service.helpEntries.map(helpEntry => helpEntry.targetUrl),
 			current: service.currentHelpEntry?.targetUrl,
 			stopped: executeCommand.mock.calls.filter(([c]) => c === 'positronProxy.stopProxyServer').map(([, origin]) => origin),
+		});
+
+		it('refreshes consecutive R console searches at the same URL without duplicating history', async () => {
+			const client = attachClient();
+			const url = 'http://127.0.0.1:1234/doc/html/Search?objects=1&port=1234';
+			await client.show(url); // ??cat
+			const changed = vi.fn();
+			ctx.disposables.add(service.onDidChangeCurrentHelpEntry(changed));
+			await client.show(url); // ??dog
+
+			expect(changed).toHaveBeenCalledExactlyOnceWith(service.currentHelpEntry);
+			expect(service.helpEntries).toHaveLength(1);
+		});
+
+		it('ignores navigation from the webview to its own URL', async () => {
+			await attachClient().show(TARGET_URL);
+			const entry = service.currentHelpEntry;
+			service.navigate(entry, TARGET_URL);
+			expect(service.currentHelpEntry).toBe(entry);
+		});
+
+		it('preserves forward history when refreshing the current runtime page', async () => {
+			const client = attachClient();
+			const first = 'http://localhost:1234/a.html';
+			const second = 'http://localhost:1234/b.html';
+			await client.show(first);
+			await client.show(second);
+			service.navigateBackward();
+			await client.show(first);
+			service.navigateForward();
+
+			expect(state()).toEqual({ entries: [first, second], current: second, stopped: [] });
 		});
 
 		it('keeps only the current page, stops its proxy, and drops the page once it is left', async () => {
