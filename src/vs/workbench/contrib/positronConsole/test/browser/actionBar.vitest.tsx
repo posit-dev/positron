@@ -9,6 +9,7 @@ import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { IReactComponentContainer } from '../../../../../base/browser/positronReactRenderer.js';
 import { DynamicActionBarAction } from '../../../../../platform/positronActionBar/browser/positronDynamicActionBar.js';
+import { CustomContextMenuProps } from '../../../../browser/positronComponents/customContextMenu/customContextMenu.js';
 import { CustomContextMenuItem } from '../../../../browser/positronComponents/customContextMenu/customContextMenuItem.js';
 
 /**
@@ -33,8 +34,15 @@ vi.mock('../../../../../platform/positronActionBar/browser/positronDynamicAction
 		},
 	};
 });
+
+// The menu renders a popup into the workbench DOM; these tests are about its entries.
+const { showCustomContextMenu } = vi.hoisted(() => ({ showCustomContextMenu: vi.fn<(props: CustomContextMenuProps) => void>() }));
+vi.mock('../../../../browser/positronComponents/customContextMenu/customContextMenu.js', async (importOriginal) => ({
+	...await importOriginal<typeof import('../../../../browser/positronComponents/customContextMenu/customContextMenu.js')>(),
+	showCustomContextMenu,
+}));
 import { ILanguageRuntimeMetadata, LanguageRuntimeSessionMode, RuntimeState } from '../../../../services/languageRuntime/common/languageRuntimeService.js';
-import { ILanguageRuntimeSession, IRuntimeSessionMetadata, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
+import { ILanguageRuntimeSession, IRuntimeSessionMetadata, RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../../platform/configuration/test/common/testConfigurationService.js';
 import { IPositronConsoleService, PositronConsoleState, SessionAttachMode } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
@@ -70,10 +78,10 @@ describe('ActionBar', () => {
 	}
 
 	/**
-	 * The command, label, and disabled state of each session submenu item.
+	 * The icon, label, and disabled state of each session submenu item.
 	 */
 	function sessionMenuItems() {
-		return sessionMenuEntries().map(entry => ({ commandId: entry.options.commandId, label: entry.options.label, disabled: entry.options.disabled }));
+		return sessionMenuEntries().map(entry => ({ icon: entry.options.icon, label: entry.options.label, disabled: entry.options.disabled }));
 	}
 
 	// Adds a busy, attached console session whose runtime is executing a
@@ -266,7 +274,7 @@ describe('ActionBar', () => {
 				?.overflowContextMenuItem?.disabled ?? false;
 			return {
 				restartButton: screen.getByRole('button', { name: /Restart/ }).matches(':disabled'),
-				restartMenuItem: sessionMenuItems().find(item => item.commandId === 'positron.restartRuntime')?.disabled ?? false,
+				restartMenuItem: sessionMenuItems().find(item => item.label === 'Restart Python')?.disabled ?? false,
 				deleteButton: screen.getByRole('button', { name: 'Delete Session' }).matches(':disabled'),
 				deleteMenuItem: overflowMenuItemDisabled('positron.trashSession'),
 			};
@@ -315,40 +323,83 @@ describe('ActionBar', () => {
 			{
 			  "whileReady": [
 			    {
-			      "commandId": "positron.restartRuntime",
 			      "disabled": false,
+			      "icon": "refresh",
 			      "label": "Restart Python",
 			    },
 			    {
-			      "commandId": "positron.shutdownRuntime",
 			      "disabled": false,
+			      "icon": "positron-power-button-thin",
 			      "label": "Shut Down",
 			    },
 			    {
-			      "commandId": "workbench.action.language.runtime.suspendSession",
 			      "disabled": false,
+			      "icon": "debug-pause",
 			      "label": "Suspend",
 			    },
 			  ],
 			  "whileSuspended": [
 			    {
-			      "commandId": "positron.restartRuntime",
 			      "disabled": false,
+			      "icon": "refresh",
 			      "label": "Restart Python",
 			    },
 			    {
-			      "commandId": "positron.shutdownRuntime",
 			      "disabled": true,
+			      "icon": "positron-power-button-thin",
 			      "label": "Shut Down",
 			    },
 			    {
-			      "commandId": "workbench.action.language.runtime.resumeSession",
 			      "disabled": false,
+			      "icon": "play",
 			      "label": "Resume",
 			    },
 			  ],
 			}
 		`);
+	});
+
+	it('opens the session menu from the Restart dropdown', async () => {
+		addIdleConsoleInstance('dropdown');
+		rtl.render(
+			<PositronConsoleContextProvider>
+				<ActionBar reactComponentContainer={container} />
+			</PositronConsoleContextProvider>
+		);
+		const dropdown = screen.getByRole('button', { name: 'More Session Actions' });
+
+		await userEvent.setup().click(dropdown);
+
+		expect(dropdown).toHaveAttribute('aria-expanded', 'true');
+		const menu = showCustomContextMenu.mock.calls.at(-1)![0];
+		expect(menu.entries).toEqual(sessionMenuEntries().map(entry => expect.objectContaining({
+			options: expect.objectContaining({ icon: entry.options.icon, label: entry.options.label })
+		})));
+
+		act(() => menu.onClose?.());
+		expect(dropdown).toHaveAttribute('aria-expanded', 'false');
+	});
+
+	it('resumes from the main button while suspended, and restarts otherwise', async () => {
+		const executeCommand = vi.spyOn(ctx.reactServices.commandService, 'executeCommand').mockResolvedValue(undefined);
+		const restartSession = vi.spyOn(ctx.reactServices.runtimeSessionService, 'restartSession').mockResolvedValue(true);
+		const instance = addIdleConsoleInstance('resumable');
+		const user = userEvent.setup();
+		rtl.render(
+			<PositronConsoleContextProvider>
+				<ActionBar reactComponentContainer={container} />
+			</PositronConsoleContextProvider>
+		);
+
+		act(() => instance.setState(PositronConsoleState.Suspended));
+		expect(screen.queryByRole('button', { name: /Restart/ })).not.toBeInTheDocument();
+		await user.click(screen.getByRole('button', { name: 'Resume' }));
+		expect(executeCommand).toHaveBeenCalledWith(RESUME_SESSION_COMMAND_ID, 'resumable');
+		expect(restartSession).not.toHaveBeenCalled();
+
+		act(() => instance.setState(PositronConsoleState.Ready));
+		await user.click(screen.getByRole('button', { name: 'Restart Python' }));
+		expect(restartSession).toHaveBeenCalledOnce();
 	});
 
 	it('hides the resource monitor while the session is suspended', async () => {

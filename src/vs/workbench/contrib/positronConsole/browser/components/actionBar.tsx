@@ -12,12 +12,12 @@ import { MouseEvent, useEffect, useState } from 'react';
 // Other dependencies.
 import { localize } from '../../../../../nls.js';
 import { ThemeIcon } from '../../../../../base/common/themables.js';
-import { IAction, toAction } from '../../../../../base/common/actions.js';
 import { CurrentWorkingDirectory } from './currentWorkingDirectory.js';
 import { useResourceUsageHistory } from './useResourceUsageHistory.js';
 import { usePositronConsoleContext } from '../positronConsoleContext.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { ConsoleInstanceInfoButton } from './consoleInstanceInfoButton.js';
+import { SessionActionButton } from './sessionActionButton.js';
 import { ConsoleResourceMonitor, RESOURCE_MONITOR_MAX_WIDTH, showResourceMonitorContextMenu } from './consoleResourceMonitor.js';
 import { IConfigurationChangeEvent } from '../../../../../platform/configuration/common/configuration.js';
 import { IReactComponentContainer } from '../../../../../base/browser/positronReactRenderer.js';
@@ -27,7 +27,6 @@ import { RuntimeExitReason, RuntimeState } from '../../../../services/languageRu
 import { ILanguageRuntimeSession, RESUME_SESSION_COMMAND_ID, SUSPEND_ENABLED_SETTING, SUSPEND_SESSION_COMMAND_ID } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
 import { CustomContextMenuItem } from '../../../../browser/positronComponents/customContextMenu/customContextMenuItem.js';
 import { ActionBarButton } from '../../../../../platform/positronActionBar/browser/components/actionBarButton.js';
-import { ActionBarMenuButton } from '../../../../../platform/positronActionBar/browser/components/actionBarMenuButton.js';
 import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { PositronConsoleState } from '../../../../services/positronConsole/browser/interfaces/positronConsoleService.js';
 import { PositronActionBarContextProvider } from '../../../../../platform/positronActionBar/browser/positronActionBarContext.js';
@@ -69,7 +68,6 @@ const positronDeleteSession = localize('positronDeleteSession', "Delete Session"
 const positronShutDownSession = localize('positronShutDownSession', "Shut Down");
 const positronSuspendSession = localize('positronSuspendSession', "Suspend");
 const positronResumeSession = localize('positronResumeSession', "Resume");
-const positronMoreSessionActions = localize('positronMoreSessionActions', "More Session Actions");
 
 /**
  * Provides a localized label for the given runtime state. Only the transient
@@ -512,62 +510,55 @@ export const ActionBar = (props: ActionBarProps) => {
 	const restartDisabled = !canShutdown || restarting;
 	const deleteDisabled = !(canShutdown || canStart);
 
-	// Restart action, with the other session lifecycle actions in its dropdown.
-	const sessionActions = (): IAction[] => {
+	const resumeHandler = () => services.commandService.executeCommand(
+		RESUME_SESSION_COMMAND_ID, activePositronConsoleInstance?.sessionId);
+
+	// Session lifecycle actions, in the dropdown of the Restart or Resume button.
+	const sessionMenuEntries = (): CustomContextMenuItem[] => {
 		const session = activePositronConsoleInstance?.attachedRuntimeSession;
-		const actions = [
-			toAction({
-				id: 'positron.restartRuntime',
+		const entries = [
+			new CustomContextMenuItem({
+				icon: 'refresh',
 				label: positronRestartSession,
-				enabled: !restartDisabled,
-				run: restartConsoleHandler
+				disabled: restartDisabled,
+				onSelected: restartConsoleHandler
 			}),
-			toAction({
-				id: 'positron.shutdownRuntime',
+			new CustomContextMenuItem({
+				icon: 'positron-power-button-thin',
 				label: positronShutDownSession,
-				enabled: canShutdown && !suspended,
-				run: () => session?.shutdown(RuntimeExitReason.Shutdown)
+				disabled: !canShutdown || suspended,
+				onSelected: () => session?.shutdown(RuntimeExitReason.Shutdown)
 			})
 		];
 		if (session?.checkSuspend &&
 			services.configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) === true) {
-			const commandId = suspended ? RESUME_SESSION_COMMAND_ID : SUSPEND_SESSION_COMMAND_ID;
-			actions.push(toAction({
-				id: commandId,
+			entries.push(new CustomContextMenuItem({
+				icon: suspended ? 'play' : 'debug-pause',
 				label: suspended ? positronResumeSession : positronSuspendSession,
-				enabled: suspended || consoleState === PositronConsoleState.Ready,
-				run: () => services.commandService.executeCommand(commandId, session.sessionId)
+				disabled: !suspended && consoleState !== PositronConsoleState.Ready,
+				onSelected: suspended ? resumeHandler : () => services.commandService.executeCommand(
+					SUSPEND_SESSION_COMMAND_ID, session.sessionId)
 			}));
 		}
-		return actions;
+		return entries;
 	};
 	rightActions.push({
 		fixedWidth: kSplitButtonWidth,
 		separator: true,
 		component: (
-			<ActionBarMenuButton
-				actions={sessionActions}
-				align='right'
-				ariaLabel={positronRestartSession}
-				dataTestId='restart-session'
+			<SessionActionButton
+				dataTestId={suspended ? 'resume-session' : 'restart-session'}
 				disabled={restartDisabled}
-				dropdownAriaLabel={positronMoreSessionActions}
-				dropdownIndicator='enabled-split'
-				dropdownTooltip={positronMoreSessionActions}
-				icon={ThemeIcon.fromId('refresh')}
-				tooltip={positronRestartSession}
-				onPressed={restartConsoleHandler}
+				icon={suspended ? 'play' : 'refresh'}
+				label={suspended ? positronResumeSession : positronRestartSession}
+				menuEntries={sessionMenuEntries}
+				onPressed={suspended ? resumeHandler : restartConsoleHandler}
 			/>
 		),
 		overflowContextMenuSubmenu: {
-			icon: 'refresh',
+			icon: suspended ? 'play' : 'refresh',
 			label: activePositronConsoleInstance?.runtimeMetadata.languageName ?? localize('positronSession', "Session"),
-			entries: () => sessionActions().map(action => new CustomContextMenuItem({
-				commandId: action.id,
-				label: action.label,
-				disabled: !action.enabled,
-				onSelected: () => action.run()
-			}))
+			entries: sessionMenuEntries
 		}
 	});
 
