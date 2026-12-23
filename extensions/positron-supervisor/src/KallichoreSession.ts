@@ -2324,6 +2324,10 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 	 * Forces the kernel to quit immediately.
 	 */
 	async forceQuit(): Promise<void> {
+		// A suspended session has no process to kill.
+		if (this._runtimeState === positron.RuntimeState.Suspended) {
+			return this.shutdown(positron.RuntimeExitReason.ForcedQuit);
+		}
 		// Preserve `Restart` while force-quitting a restarting kernel.
 		// `onExited()` must retain its websocket for the supervisor's replacement,
 		// even if `Starting` has cleared `_restarting`.

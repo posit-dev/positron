@@ -6,6 +6,7 @@
 import { Locator } from '@playwright/test';
 import { test, expect, tags } from '../_test.setup';
 import { Application } from '../../infra';
+import { ACTIVE_CONSOLE_INSTANCE } from '../../pages/console';
 
 test.use({
 	suiteId: __filename
@@ -35,6 +36,12 @@ async function closeManager(app: Application) {
 test.describe('Sessions: Manage Suspended Sessions', {
 	tag: [tags.SESSIONS, tags.CONSOLE, tags.VARIABLES, tags.ARK]
 }, () => {
+
+	// Tests switch workspaces; go back to the first one with no sessions left.
+	test.afterEach(async function ({ app, sessions }) {
+		await sessions.deleteAll();
+		await app.restart();
+	});
 
 	test('R - Suspend, resume and delete from the dialog', async function ({ app, sessions }) {
 		const { console, variables } = app.workbench;
@@ -100,6 +107,9 @@ test.describe('Sessions: Manage Suspended Sessions', {
 			await openFolder('long-running-loop');
 			await sessions.expectSessionCountToBe(1);
 			await expect(page.getByText(/could not be (loaded|restored)/)).toHaveCount(0);
+			const activeConsole = page.locator(ACTIVE_CONSOLE_INSTANCE);
+			await activeConsole.getByRole('button', { name: 'Resume' }).click();
+			await expect(activeConsole.getByText(/resumed\.$/)).toBeVisible({ timeout: 60000 });
 		});
 	});
 

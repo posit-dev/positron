@@ -266,6 +266,26 @@ suite('Sends after kernel exit', () => {
 		}
 	});
 
+	test('deletes a suspended session that is forced to quit', async () => {
+		const calls: string[] = [];
+		const session = createSession({
+			deleteSession: async () => { calls.push('delete'); },
+			killSession: async () => { calls.push('kill'); },
+		});
+		session.handleMessage({ kind: 'kernel', status: { status: positron.RuntimeState.Suspended, reason: 'test' } });
+		try {
+			let exitReason: positron.RuntimeExitReason | undefined;
+			session.onDidEndSession(exit => exitReason = exit.reason);
+
+			await session.forceQuit();
+
+			assert.deepStrictEqual({ calls, exitReason, state: session.runtimeState },
+				{ calls: ['delete'], exitReason: positron.RuntimeExitReason.ForcedQuit, state: positron.RuntimeState.Exited });
+		} finally {
+			session.dispose();
+		}
+	});
+
 	test('accepts sends again once an exited session reconnects', async () => {
 		// `start()` revives an exited session through `connect()`, without
 		// calling `restart()`.
