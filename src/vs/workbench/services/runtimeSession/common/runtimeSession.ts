@@ -1505,13 +1505,13 @@ export class RuntimeSessionService extends Disposable implements IRuntimeSession
 		return session.interrupt();
 	}
 
-	async suspendSession(sessionId: string, force: boolean): Promise<void> {
+	async suspendSession(sessionId: string, force: boolean, blockUnserializable?: boolean): Promise<void> {
 		const session = this.getSession(sessionId);
 		if (!session?.suspend) {
 			throw new Error(`No session with ID '${sessionId}' that can be suspended was found.`);
 		}
 		this._logService.info(`Suspending session ${formatLanguageRuntimeSession(session)}`);
-		return session.suspend(force);
+		return session.suspend(force, blockUnserializable);
 	}
 
 	async resumeSession(sessionId: string, runtime?: ILanguageRuntimeMetadata): Promise<void> {

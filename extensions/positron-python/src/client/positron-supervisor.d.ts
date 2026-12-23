@@ -180,8 +180,9 @@ export interface JupyterLanguageRuntimeSession extends positron.LanguageRuntimeS
      * when it has; rejects if the suspend is blocked, fails or is cancelled.
      *
      * @param force Suspend even if objects can't be saved or child processes are running.
+     * @param blockUnserializable Reject with an error named `SuspendUnserializable`, whatever `force` and the settings say, if objects can't be saved.
      */
-    suspend(force: boolean): Promise<void>;
+    suspend(force: boolean, blockUnserializable?: boolean): Promise<void>;
 
     /**
      * Cancels a suspend in progress.

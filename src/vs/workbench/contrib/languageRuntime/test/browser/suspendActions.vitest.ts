@@ -108,6 +108,58 @@ describe('Suspend actions, without space in the suspend cache', () => {
 	});
 });
 
+describe('Suspend actions, with objects that cannot be saved', () => {
+	const blocked = Object.assign(new Error('Contains an external pointer, which cannot be saved (crime)'), { name: 'SuspendUnserializable' });
+	const checkSuspend = vi.fn<NonNullable<ILanguageRuntimeSession['checkSuspend']>>();
+	const suspendSession = vi.fn<IRuntimeSessionService['suspendSession']>();
+	const confirm = vi.fn(async (_confirmation: IConfirmation) => ({ confirmed: true }));
+	const notify = vi.fn();
+	const session = stubInterface<ILanguageRuntimeSession>({
+		sessionId: 'r-1',
+		getRuntimeState: () => RuntimeState.Idle,
+		dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ sessionName: 'R 4.5' }),
+		checkSuspend,
+	});
+	const ctx = createLightTestContainer()
+		.stub(IRuntimeSessionService, { getSession: () => session, suspendSession })
+		.stub(IDialogService, { confirm })
+		.stub(INotificationService, { notify })
+		.build();
+	const run = () => ctx.instantiationService.invokeFunction(accessor =>
+		CommandsRegistry.getCommand('workbench.action.language.runtime.suspendSession')!.handler(accessor, 'r-1'));
+
+	it('asks when the save finds them, then suspends without them', async () => {
+		checkSuspend.mockResolvedValue({ blockers: [] });
+		suspendSession.mockRejectedValueOnce(blocked).mockResolvedValueOnce();
+
+		expect(await run()).toEqual({ suspended: true, sessionId: 'r-1' });
+		expect(confirm.mock.calls.map(([c]) => c.detail)).toEqual([
+			'Some objects can\'t be saved and will be lost:\nContains an external pointer, which cannot be saved (crime)']);
+		expect(suspendSession.mock.calls).toEqual([['r-1', false, true], ['r-1', true]]);
+	});
+
+	it('leaves the session running when the user declines', async () => {
+		checkSuspend.mockResolvedValue({ blockers: [] });
+		suspendSession.mockRejectedValueOnce(blocked);
+		confirm.mockResolvedValueOnce({ confirmed: false });
+
+		expect(await run()).toMatchObject({ suspended: false });
+		expect(suspendSession).toHaveBeenCalledOnce();
+		expect(notify).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ kind: 'child_processes', block: true },
+		{ kind: 'unserializable', block: false },
+	])('after accepting $kind, blocks on objects: $block', async ({ kind, block }) => {
+		checkSuspend.mockResolvedValue({ blockers: [{ kind, message: 'm' }] });
+		suspendSession.mockResolvedValueOnce();
+
+		await run();
+		expect(suspendSession.mock.calls).toEqual([['r-1', true, block]]);
+	});
+});
+
 describe('Suspending sessions for a supervisor restart', () => {
 	const progress = new Map<string, Emitter<IRuntimeSuspendProgress>>();
 	const session = (sessionId: string, estimate: number, objects: number) => {
@@ -144,8 +196,8 @@ describe('Suspending sessions for a supervisor restart', () => {
 		expect(suspendSession.mock.calls).toEqual([['R', true], ['Python', true]]);
 		expect(withProgress.mock.calls[0][0].total).toBe(8);
 		expect(report.mock.calls.map(([step]) => step)).toEqual([
-			{ increment: 4, message: '4 of 8 objects saved' },
-			{ increment: 4, message: '8 of 8 objects saved' },
+			{ increment: 4, message: '4 of 8 objects processed' },
+			{ increment: 4, message: '8 of 8 objects processed' },
 		]);
 	});
 

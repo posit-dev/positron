@@ -3257,7 +3257,10 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 					if (!valid) {
 						const error: ISessionRestoreFailedEvent = {
 							sessionId: session.metadata.sessionId,
-							error: new Error(`Session is no longer available`)
+							// The supervisor suspends sessions after the window closes, so a failure shows only now.
+							error: new Error(session.suspendedOnClose ?
+								nls.localize('positron.restoreSession.notSaved', "This session could not be restored. Its data may not have been saved when Positron closed.") :
+								`Session is no longer available`)
 						};
 						this._onSessionRestoreFailure.fire(error);
 					}

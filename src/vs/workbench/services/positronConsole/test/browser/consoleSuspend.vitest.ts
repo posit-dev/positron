@@ -132,11 +132,12 @@ describe('Positron - console suspend and resume', () => {
 	});
 
 	it.each([
-		{ names: ['conn', 'f'], expected: 'Not saved: conn, f.' },
-		{ names: ['a', 'b', 'c', 'd', 'e', 'f', 'g'], expected: 'Not saved: a, b, c, d, e, and 2 more.' },
-	])('names the objects that were not saved: $names', async ({ names, expected }) => {
+		{ names: ['conn', 'f'], reasons: ['Connections cannot be saved', ''], expected: 'Not saved: conn (Connections cannot be saved), f.' },
+		{ names: ['a', 'b', 'c'], reasons: ['x', 'y', 'x'], expected: 'Not saved: a, c (x), b (y).' },
+		{ names: ['a', 'b', 'c', 'd', 'e', 'f', 'g'], reasons: [], expected: 'Not saved: a, b, c, d, e, and 2 more.' },
+	])('names the objects that were not saved: $names', async ({ names, reasons, expected }) => {
 		const { session, consoleInstance } = await startConsoleSession();
-		suspendRecords = [{ sessionId: session.sessionId, skipped: names.map(name => ({ name, type: '', reason: '' })) }];
+		suspendRecords = [{ sessionId: session.sessionId, skipped: names.map((name, i) => ({ name, type: '', reason: reasons[i] ?? '' })) }];
 
 		await ctx.instantiationService.get(IRuntimeSessionService).suspendSession(session.sessionId, false);
 
@@ -228,6 +229,19 @@ describe('Positron - console suspend and resume', () => {
 
 		expect({ suspend: suspendItems(consoleInstance), resumed: consoleText(consoleInstance).includes(`${runtime.runtimeName} resumed.`) })
 			.toEqual({ suspend: [], resumed: true });
+	});
+
+	it('names the objects that were not saved once resumed', async () => {
+		const { session, consoleInstance } = await startConsoleSession();
+		const sessionService = ctx.instantiationService.get(IRuntimeSessionService);
+		suspendRecords = [{ sessionId: session.sessionId, skipped: [{ name: 'f', type: '', reason: 'x' }] }];
+		await sessionService.suspendSession(session.sessionId, false);
+		await vi.waitFor(() => expect(consoleText(consoleInstance)).toContain('Not saved: f (x).'));
+
+		await sessionService.resumeSession(session.sessionId);
+
+		await vi.waitFor(() => expect(consoleText(consoleInstance))
+			.toContain(`${runtime.runtimeName} resumed. Not saved: f (x).`));
 	});
 
 	it('shows the bytes loaded while resuming, and resumed once loading ends', async () => {

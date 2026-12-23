@@ -1943,7 +1943,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 		 * Saves a console, or a notebook session when given a notebook URI, as
 		 * the window saved it, and restores it suspended.
 		 */
-		function saveConsole(sessionState: RuntimeState, notebookUri?: URI, sessionId = 'suspended-console'): string {
+		function saveConsole(sessionState: RuntimeState, notebookUri?: URI, sessionId = 'suspended-console', suspendedOnClose?: boolean): string {
 			const runtimeMetadata = createTestLanguageRuntimeMetadata(
 				ctx.instantiationService, ctx.disposables, LanguageRuntimeSessionLocation.Workspace);
 			const session: SerializedSessionMetadata = {
@@ -1963,6 +1963,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 				workingDirectory: '/',
 				hasConsole: true,
 				localWindowId: 'window-1',
+				suspendedOnClose,
 			};
 			const saved = JSON.parse(ctx.get(IStorageService).get('positron.workspaceSessionList.v3', StorageScope.WORKSPACE) ?? '[]');
 			ctx.get(IStorageService).store('positron.workspaceSessionList.v3', JSON.stringify([...saved, session]),
@@ -1984,7 +1985,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			const discovered = new DeferredPromise<void>();
 			vi.spyOn(internals, 'discoverAllRuntimes').mockImplementation(async () => discovered.complete());
 
-			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			const service = ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
 			const extensionPoint = ExtensionsRegistry.getExtensionPoints().find(point => point.name === 'languageRuntimes')!;
 			extensionPoint.acceptUsers([{
 				description: stubInterface<IExtensionDescription>({ identifier: new ExtensionIdentifier('test-extension') }),
@@ -1992,7 +1993,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 				collector: stubInterface<ExtensionMessageCollector>(),
 			}]);
 			ctx.disposables.add(toDisposable(() => extensionPoint.acceptUsers([])));
-			return { phases, startRecommended, discovered: discovered.p };
+			return { service, phases, startRecommended, discovered: discovered.p };
 		}
 
 		it('resumes a console suspended after it was saved before starting other runtimes', async () => {
@@ -2175,6 +2176,22 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			await discovered;
 
 			expect([saved, 'user', 'idle', 'notebook'].map(isSuspended)).toEqual([false, true, true, undefined]);
+		});
+
+		it('says the data may be lost when a session to suspend on close is gone', async () => {
+			saveConsole(RuntimeState.Idle, undefined, 'closed', true);
+			saveConsole(RuntimeState.Idle, undefined, 'live');
+			vi.spyOn(ctx.get(IRuntimeSessionService), 'validateRuntimeSession').mockResolvedValue(false);
+			const failures: Record<string, string> = {};
+
+			const { service, discovered } = openFolder();
+			ctx.disposables.add(service.onSessionRestoreFailure(({ sessionId, error }) => failures[sessionId] = error.message));
+			await discovered;
+
+			expect(failures).toEqual({
+				closed: 'This session could not be restored. Its data may not have been saved when Positron closed.',
+				live: 'Session is no longer available',
+			});
 		});
 
 		it('never resumes sessions in an empty window', async () => {

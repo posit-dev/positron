@@ -1171,8 +1171,8 @@ export class ExtHostLanguageRuntime implements extHostProtocol.ExtHostLanguageRu
 		return this.suspendableSession(handle).checkSuspend!();
 	}
 
-	async $suspendSession(handle: number, force: boolean): Promise<void> {
-		return this.suspendableSession(handle).suspend!(force);
+	async $suspendSession(handle: number, force: boolean, blockUnserializable?: boolean): Promise<void> {
+		return this.suspendableSession(handle).suspend!(force, blockUnserializable);
 	}
 
 	async $cancelSuspend(handle: number): Promise<void> {

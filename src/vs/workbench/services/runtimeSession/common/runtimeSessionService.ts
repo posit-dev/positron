@@ -622,8 +622,9 @@ export interface ILanguageRuntimeSession extends IDisposable {
 	 * suspend fails, is cancelled or is blocked.
 	 *
 	 * @param force Suspend even if objects can't be saved or child processes are running.
+	 * @param blockUnserializable Reject with an error named `SuspendUnserializable`, whatever `force` and the settings say, if objects can't be saved.
 	 */
-	suspend?(force: boolean): Promise<void>;
+	suspend?(force: boolean, blockUnserializable?: boolean): Promise<void>;
 
 	/** Cancels a suspend in progress. */
 	cancelSuspend?(): Promise<void>;
@@ -1324,9 +1325,10 @@ export interface IRuntimeSessionService {
 	 *
 	 * @param sessionId The identifier of the session to suspend.
 	 * @param force Suspend even if objects can't be saved or child processes are running.
+	 * @param blockUnserializable Reject with an error named `SuspendUnserializable`, whatever `force` and the settings say, if objects can't be saved.
 	 * @returns Resolves when the session is suspended; rejects otherwise.
 	 */
-	suspendSession(sessionId: string, force: boolean): Promise<void>;
+	suspendSession(sessionId: string, force: boolean, blockUnserializable?: boolean): Promise<void>;
 
 	/**
 	 * Resume a suspended runtime session.

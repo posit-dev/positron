@@ -2195,8 +2195,11 @@ declare module 'positron' {
 		 *
 		 * @param force Suspend even if objects can't be saved or child
 		 *   processes are running.
+		 * @param blockUnserializable Reject with an error named
+		 *   `SuspendUnserializable`, whatever `force` and the settings say, if
+		 *   objects can't be saved.
 		 */
-		suspend?(force: boolean): Thenable<void>;
+		suspend?(force: boolean, blockUnserializable?: boolean): Thenable<void>;
 
 		/** Cancels a suspend in progress. */
 		cancelSuspend?(): Thenable<void>;

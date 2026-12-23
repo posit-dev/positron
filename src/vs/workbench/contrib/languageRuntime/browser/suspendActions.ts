@@ -163,7 +163,8 @@ interface IResumeResult {
 
 /**
  * Suspends a session: a dry run first, then a confirmation when something
- * would be lost.
+ * would be lost. The dry run doesn't look inside objects, so the save can
+ * still find some that can't be saved; it then stops, to ask about those.
  */
 async function suspendSession(services: ISuspendServices, session: ILanguageRuntimeSession): Promise<ISuspendResult> {
 	const { notificationService, dialogService, sessionService } = services;
@@ -190,19 +191,27 @@ async function suspendSession(services: ISuspendServices, session: ILanguageRunt
 			showError(services, message, undefined, configure);
 			return { suspended: false, sessionId, message };
 		}
-		let force = false;
-		if (check.blockers.length) {
-			const { confirmed } = await dialogService.confirm({
-				message: localize('positron.suspend.confirm', "Suspend {0}?", name),
-				detail: describeBlockers(check.blockers),
-				primaryButton: localize('positron.suspend.anyway', "Suspend Anyway"),
-			});
-			if (!confirmed) {
-				return { suspended: false, sessionId, message: localize('positron.suspend.declined', "The user chose not to suspend {0}.", name) };
-			}
-			force = true;
+		const confirm = async (detail: string) => (await dialogService.confirm({
+			message: localize('positron.suspend.confirm', "Suspend {0}?", name),
+			detail,
+			primaryButton: localize('positron.suspend.anyway', "Suspend Anyway"),
+		})).confirmed;
+		const declined = { suspended: false, sessionId, message: localize('positron.suspend.declined', "The user chose not to suspend {0}.", name) };
+		if (check.blockers.length && !await confirm(describeBlockers(check.blockers))) {
+			return declined;
 		}
-		await sessionService.suspendSession(sessionId, force);
+		const acceptedLoss = check.blockers.some(b => b.kind === 'unserializable');
+		try {
+			await sessionService.suspendSession(sessionId, check.blockers.length > 0, !acceptedLoss);
+		} catch (err) {
+			if (!(err instanceof Error) || err.name !== 'SuspendUnserializable') {
+				throw err;
+			}
+			if (!await confirm(localize('positron.suspend.wouldLose', "Some objects can't be saved and will be lost:\n{0}", err.message))) {
+				return declined;
+			}
+			await sessionService.suspendSession(sessionId, true);
+		}
 		return { suspended: true, sessionId };
 	} catch (err) {
 		const message = getErrorMessage(err);
@@ -247,7 +256,7 @@ async function restoreSession(services: ISuspendServices, sessionId: unknown, ac
 
 /**
  * Suspends the running sessions so that they survive a supervisor restart,
- * with progress counted in objects saved. Asks before letting sessions exit
+ * with progress counted in objects processed. Asks before letting sessions exit
  * when they can't be suspended or there isn't space for them. Resolves to
  * the IDs of the sessions it suspended, or undefined to cancel the restart.
  */
@@ -310,7 +319,7 @@ async function suspendForSupervisorRestart(services: ISuspendServices): Promise<
 				if (total) {
 					progress.report({
 						increment: saved - reported,
-						message: localize('positron.suspend.restartSaved', "{0} of {1} objects saved", saved, total),
+						message: localize('positron.suspend.restartSaved', "{0} of {1} objects processed", saved, total),
 					});
 				}
 				reported = saved;

@@ -584,7 +584,7 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 
 		const suspend = !!capabilities.suspend;
 		this.checkSuspend = suspend ? async () => this._proxy.$checkSuspend(this.handle) : undefined;
-		this.suspend = suspend ? async force => this._proxy.$suspendSession(this.handle, force) : undefined;
+		this.suspend = suspend ? async (force, blockUnserializable) => this._proxy.$suspendSession(this.handle, force, blockUnserializable) : undefined;
 		this.cancelSuspend = suspend ? async () => this._proxy.$cancelSuspend(this.handle) : undefined;
 		this.resume = suspend ? async () => {
 			this._runtimeInfo = await this._proxy.$resumeSession(this.handle);
@@ -1051,7 +1051,7 @@ export class ExtHostLanguageRuntimeSessionAdapter extends Disposable implements 
 
 	/** Suspend members, assigned by `setCapabilities` only when the session supports suspend. */
 	checkSuspend?: () => Promise<IRuntimeSuspendCheck>;
-	suspend?: (force: boolean) => Promise<void>;
+	suspend?: (force: boolean, blockUnserializable?: boolean) => Promise<void>;
 	cancelSuspend?: () => Promise<void>;
 	resume?: () => Promise<ILanguageRuntimeInfo>;
 	restore?: (action: RuntimeRestoreAction, names?: string[]) => Promise<void>;

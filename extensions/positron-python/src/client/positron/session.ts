@@ -899,8 +899,8 @@ export class PythonRuntimeSession implements positron.LanguageRuntimeSession, vs
         return this.startedKernel.checkSuspend();
     }
 
-    suspend(force: boolean): Promise<void> {
-        return this.startedKernel.suspend(force);
+    suspend(force: boolean, blockUnserializable?: boolean): Promise<void> {
+        return this.startedKernel.suspend(force, blockUnserializable);
     }
 
     cancelSuspend(): Promise<void> {

@@ -171,7 +171,7 @@ export interface ExtHostLanguageRuntimeShape {
 	$showProfileLanguageRuntime(handle: number): void;
 	$getLaunchInfo(handle: number): Promise<ILanguageRuntimeLaunchInfo | undefined>;
 	$checkSuspend(handle: number): Promise<IRuntimeSuspendCheck>;
-	$suspendSession(handle: number, force: boolean): Promise<void>;
+	$suspendSession(handle: number, force: boolean, blockUnserializable?: boolean): Promise<void>;
 	$cancelSuspend(handle: number): Promise<void>;
 	$resumeSession(handle: number): Promise<ILanguageRuntimeInfo>;
 	$restoreSession(handle: number, action: RuntimeRestoreAction, names?: string[]): Promise<void>;

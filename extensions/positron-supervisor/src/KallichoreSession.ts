@@ -109,6 +109,19 @@ function describeBlockers(blockers: Blocker[]): string {
 }
 
 /**
+ * The error for a suspend blocked only by objects that can't be saved, which
+ * Positron offers to suspend without. Its message lists them.
+ */
+function unserializableError(blockers: Blocker[]): Error | undefined {
+	if (!blockers.length || blockers.some(b => b.kind !== 'unserializable')) {
+		return undefined;
+	}
+	const error = new Error(describeBlockers(blockers));
+	error.name = 'SuspendUnserializable';
+	return error;
+}
+
+/**
  * The error for a failed suspend request. A supervisor started without suspend
  * gives an error named `SuspendDisabled`, which Positron offers to fix by
  * restarting the supervisor.
@@ -1053,8 +1066,9 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 	 * exited; rejects if the suspend is blocked, fails or is cancelled.
 	 *
 	 * @param force Suspend even if objects can't be saved or child processes are running.
+	 * @param blockUnserializable Reject with an error named `SuspendUnserializable`, whatever `force` and the settings say, if objects can't be saved.
 	 */
-	async suspend(force: boolean): Promise<void> {
+	async suspend(force: boolean, blockUnserializable = false): Promise<void> {
 		if (this._suspendOutcome) {
 			throw new Error(`${this.dynState.sessionName} is already being suspended.`);
 		}
@@ -1064,13 +1078,14 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			await this._api.suspendSession(this.metadata.sessionId, {
 				reason: SuspendReason.User,
 				allow_child_processes: force,
-				unserializable: force ? UnserializableAction.Skip : unserializableAction(),
+				unserializable: blockUnserializable ? UnserializableAction.Block :
+					force ? UnserializableAction.Skip : unserializableAction(),
 			});
 		} catch (err) {
 			this._suspendOutcome = undefined;
 			if (isAxiosError(err) && err.response?.status === 409) {
 				const check = err.response.data as SuspendCheck;
-				throw new Error(vscode.l10n.t('{0} can\'t be suspended: {1}',
+				throw unserializableError(check.blockers) ?? new Error(vscode.l10n.t('{0} can\'t be suspended: {1}',
 					this.dynState.sessionName, describeBlockers(check.blockers)));
 			}
 			throw suspendRequestError(err);
@@ -2486,7 +2501,7 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 		} else if (data.hasOwnProperty('suspendFailed')) {
 			const failure = data.suspendFailed as { error: string; blockers: Blocker[] };
 			const detail = failure.blockers.length ? describeBlockers(failure.blockers) : failure.error;
-			this._suspendOutcome?.reject(new Error(
+			this._suspendOutcome?.reject(unserializableError(failure.blockers) ?? new Error(
 				vscode.l10n.t('{0} was not suspended: {1}', this.dynState.sessionName, detail)));
 			this._suspendOutcome = undefined;
 		} else if (data.hasOwnProperty('restoreProgress')) {

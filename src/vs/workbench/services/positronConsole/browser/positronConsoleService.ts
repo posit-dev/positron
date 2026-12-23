@@ -7,6 +7,7 @@ import { localize } from '../../../../nls.js';
 import { ConsoleLinkProviderRegistry } from '../common/consoleLinkProviderRegistry.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
+import { groupByMap } from '../../../../base/common/collections.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Event, Emitter } from '../../../../base/common/event.js';
 import { ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
@@ -1695,6 +1696,9 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 
 	/** Updates the time shown in the suspended message. */
 	private readonly _suspendedMessageTimer = this._register(new MutableDisposable());
+
+	/** The store's record of the last suspend, once it is read. */
+	private _suspendRecord: IRuntimeSuspendedSessionInfo | undefined;
 
 	/**
 	 * The onDidChangeState event emitter.
@@ -3464,11 +3468,11 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	private showSuspendProgress(session: ILanguageRuntimeSession, progress: IRuntimeSuspendProgress | undefined) {
 		let message = localize('positronConsole.suspending', "Suspending {0}.", session.dynState.sessionName);
 		if (progress?.objects_total && (progress.objects_done ?? 0) >= progress.objects_total) {
-			// The objects are saved; the kernel finishes writing and then exits.
-			message = localize('positronConsole.suspendingStopping', "Suspending {0}: saved {1} objects ({2}). Stopping the session.",
+			// The kernel finishes writing and then exits.
+			message = localize('positronConsole.suspendingStopping', "Suspending {0}: processed {1} objects ({2}). Stopping the session.",
 				session.dynState.sessionName, progress.objects_total, ByteSize.formatSize(progress.bytes_done ?? 0));
 		} else if (progress?.objects_total) {
-			message = localize('positronConsole.suspendingProgress', "Suspending {0}: saved {1} of {2} objects ({3}).",
+			message = localize('positronConsole.suspendingProgress', "Suspending {0}: processed {1} of {2} objects ({3}).",
 				session.dynState.sessionName, progress.objects_done ?? 0, progress.objects_total,
 				ByteSize.formatSize(progress.bytes_done ?? 0));
 		}
@@ -3484,6 +3488,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 	 */
 	private async showSuspended(session: ILanguageRuntimeSession) {
 		this.clearStartingItem();
+		this._suspendRecord = undefined;
 		// Reuse the ID so that updates to the message keep the focus and state of the actions.
 		const id = generateUuid();
 		const show = (message: string) => {
@@ -3503,6 +3508,7 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 		if (!record) {
 			return;
 		}
+		this._suspendRecord = record;
 		const update = () => {
 			if (!this._runtimeItems.includes(item)) {
 				return;
@@ -3540,16 +3546,26 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 		} else {
 			saved = localize('positronConsole.suspendedSize', "Its data is saved on disk ({0} objects, {1}).", record.objectCount, formatBytes(record.diskBytes));
 		}
+		const notSaved = this.notSavedMessage(record);
+		return notSaved ? `${status} ${saved} ${notSaved}` : `${status} ${saved}`;
+	}
+
+	/** Names the objects that could not be saved, if any. */
+	private notSavedMessage(record?: IRuntimeSuspendedSessionInfo) {
 		if (!record?.skipped.length) {
-			return `${status} ${saved}`;
+			return undefined;
 		}
 
-		const names = record.skipped.slice(0, MAX_SKIPPED_NAMES).map(object => object.name).join(', ');
+		// Names with the same reason share it: "a, b (reason), c (other reason)"
+		const byReason = groupByMap(record.skipped.slice(0, MAX_SKIPPED_NAMES), object => object.reason);
+		const names = [...byReason].map(([reason, objects]) => {
+			const list = objects.map(object => object.name).join(', ');
+			return reason ? `${list} (${reason})` : list;
+		}).join(', ');
 		const more = record.skipped.length - MAX_SKIPPED_NAMES;
-		const notSaved = more > 0 ?
+		return more > 0 ?
 			localize('positronConsole.suspendedNotSavedMore', "Not saved: {0}, and {1} more.", names, more) :
 			localize('positronConsole.suspendedNotSaved', "Not saved: {0}.", names);
-		return `${status} ${saved} ${notSaved}`;
 	}
 
 	/**
@@ -3616,9 +3632,14 @@ export class PositronConsoleInstance extends Disposable implements IPositronCons
 					case SessionAttachMode.Restarting:
 						msg = localize('positronConsole.restarted', "{0} restarted.", this.sessionName);
 						break;
-					case SessionAttachMode.Resuming:
+					case SessionAttachMode.Resuming: {
 						msg = localize('positronConsole.resumed', "{0} resumed.", this.sessionName);
+						const notSaved = this.notSavedMessage(this._suspendRecord);
+						if (notSaved) {
+							msg = `${msg} ${notSaved}`;
+						}
 						break;
+					}
 					case SessionAttachMode.Connected:
 						msg = localize('positronConsole.connected', "{0} connected.", this.sessionName);
 						break;
