@@ -49,7 +49,7 @@ async function restartSuspended(app: Application, sessionId: string) {
 	await test.step('Restart', async () => {
 		const page = app.code.driver.currentPage;
 		await page.getByRole('button', { name: 'More Session Actions' }).click();
-		await page.getByRole('menuitem', { name: /^Restart/ }).click();
+		await page.locator('button.custom-context-menu-item', { hasText: 'Restart' }).click();
 		await expect(page.locator(ACTIVE_CONSOLE_INSTANCE).getByText('restarted.')).toBeVisible({ timeout: 90000 });
 		await app.workbench.sessions.expectStatusToBe(sessionId, 'idle');
 	});
@@ -58,6 +58,26 @@ async function restartSuspended(app: Application, sessionId: string) {
 async function suspendAndResume(app: Application) {
 	await suspend(app);
 	await resume(app);
+}
+
+/**
+ * Sorts the open Data Explorer of a 3-row `df`, then expects it to show the same rows after a
+ * suspend and resume.
+ */
+async function expectDataExplorerToSurviveSuspend(app: Application) {
+	const { dataExplorer, editors } = app.workbench;
+	const rows = [{ a: '3' }, { a: '2' }, { a: '1' }];
+	const connectionClosed = app.code.driver.currentPage.getByText('Connection Closed');
+	await dataExplorer.grid.sortColumnBy(1, 'Sort Descending');
+	await dataExplorer.grid.verifyTableData(rows);
+
+	await suspend(app);
+	await expect(connectionClosed).toBeVisible();
+	await resume(app);
+
+	await expect(connectionClosed).not.toBeVisible();
+	await dataExplorer.grid.verifyTableData(rows);
+	await editors.verifyTab('Data: df', { isVisible: true, isSelected: true });
 }
 
 const INACTIVE_CONSOLE_SETTING = 'kernelSupervisor.suspend.inactiveConsoleSeconds';
@@ -108,6 +128,23 @@ test.describe('Sessions: Suspend', {
 		await resume(app);
 
 		await plots.waitForCurrentPlot();
+	});
+
+	test('Python - Suspend and resume keeps the Data Explorer', { tag: [tags.PYTHON, tags.DATA_EXPLORER] }, async function ({ app, sessions }) {
+		const { console } = app.workbench;
+		await sessions.start('python');
+		await console.executeCode('Python', 'import pandas as pd; df = pd.DataFrame({"a": [1, 2, 3]})');
+		await console.executeCode('Python', '%view df');
+
+		await expectDataExplorerToSurviveSuspend(app);
+	});
+
+	test('R - Suspend and resume keeps the Data Explorer', { tag: [tags.ARK, tags.DATA_EXPLORER] }, async function ({ app, sessions }) {
+		const { console } = app.workbench;
+		await sessions.start('r');
+		await console.executeCode('R', 'df <- data.frame(a = 1:3); View(df)');
+
+		await expectDataExplorerToSurviveSuspend(app);
 	});
 
 	test('R - Restart while suspended starts fresh', { tag: [tags.ARK] }, async function ({ app, sessions }) {
