@@ -186,8 +186,6 @@ export class CondaPackageManager implements IPackageManager {
             throw new vscode.CancellationError();
         }
 
-        await this._ensureConda();
-
         // Use wildcard pattern for partial matching
         const json = await this._searchConda(`*${query}*`, token);
 
@@ -208,8 +206,6 @@ export class CondaPackageManager implements IPackageManager {
         if (token?.isCancellationRequested) {
             throw new vscode.CancellationError();
         }
-
-        await this._ensureConda();
 
         const json = await this._searchConda(name, token);
 
@@ -370,10 +366,12 @@ export class CondaPackageManager implements IPackageManager {
 
     /**
      * Run `conda search` and parse its output. A search with no matches gives an
-     * empty result. Any other failure (such as a connection error) is logged and thrown.
+     * empty result. Any other failure (such as a connection error, or conda not being
+     * available) is logged and thrown.
      */
     private async _searchConda(pattern: string, token?: vscode.CancellationToken): Promise<CondaSearchResult> {
         try {
+            await this._ensureConda();
             const output = await this._executeCondaWithOutput(['search', pattern, '--json'], token);
             return parseCondaSearchResult(output);
         } catch (e) {

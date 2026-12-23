@@ -307,6 +307,16 @@ suite('Conda Package Manager', () => {
                 sinon.assert.calledOnce(traceWarnStub);
             });
 
+            test(`${method} logs and throws when conda is not available`, async () => {
+                condaService.isCondaAvailable = () => Promise.resolve(false);
+
+                await assert.rejects(
+                    () => condaPackageManager[method]('numpy', cancellationToken),
+                    /conda is not available/,
+                );
+                sinon.assert.calledOnce(traceWarnStub);
+            });
+
             test(`${method} logs and throws for invalid output`, async () => {
                 execStub.resolves({ stdout: JSON.stringify({ numpy: [{ version: '1.0', timestamp: 'bad' }] }) });
 
