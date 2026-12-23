@@ -327,8 +327,8 @@ def _plot_opens(k: Kernel) -> list[dict[str, Any]]:
     return [c for c in opens if c["target_name"] == "positron.plot"]
 
 
-def _plot_request(k: Kernel, comm_id: str, method: str, **params: Any) -> Any:
-    """The result of a request to a plot comm."""
+def _comm_request(k: Kernel, comm_id: str, method: str, **params: Any) -> Any:
+    """The result of a request to a comm."""
     data = {"jsonrpc": "2.0", "id": method, "method": method, "params": params}
     msg = k.kc.session.msg("comm_msg", {"comm_id": comm_id, "data": data})
     k.kc.shell_channel.send(msg)
@@ -337,7 +337,7 @@ def _plot_request(k: Kernel, comm_id: str, method: str, **params: Any) -> Any:
 
 def _render(k: Kernel, comm_id: str) -> str:
     size = {"width": 300, "height": 200, "unit": "pixels"}
-    return _plot_request(k, comm_id, "render", size=size, pixel_ratio=1, format="png")["data"]
+    return _comm_request(k, comm_id, "render", size=size, pixel_ratio=1, format="png")["data"]
 
 
 def _suspend_and_restore(
@@ -367,7 +367,7 @@ plt.show()"""
     for old, new in zip(before, after, strict=True):
         assert _render(k2, new["comm_id"]) == _render(k1, old["comm_id"])
         for method in ("get_metadata", "get_intrinsic_size"):
-            assert _plot_request(k2, new["comm_id"], method) == _plot_request(
+            assert _comm_request(k2, new["comm_id"], method) == _comm_request(
                 k1, old["comm_id"], method
             )
 
@@ -441,3 +441,80 @@ plt.plot([2, 1])"""
     assert [p["data"]["name"] for p in _plot_opens(k2)] == ["matplotlib 2"]
     k2.seen("status")
     assert k2.evaluate("x") == 1
+
+
+def _explorer_opens(k: Kernel) -> list[dict[str, Any]]:
+    opens = [m["content"] for m in k.seen("comm_open")]
+    return [c for c in opens if c["target_name"] == "positron.dataExplorer"]
+
+
+def _explorer_states(k: Kernel, comm_ids: list[str]) -> list[dict[str, Any]]:
+    states = [_comm_request(k, comm_id, "get_state") for comm_id in comm_ids]
+    # Its order differs between processes.
+    for state in states:
+        del state["supported_features"]
+    return states
+
+
+def test_data_explorers_are_restored(kernels: list[Kernel], tmp_path: Path) -> None:
+    code = """import pandas as pd
+df = pd.DataFrame({"a": [1, 2, 3]})
+nested = {"df": pd.DataFrame({"b": [4, 5]})}
+%view df
+%view "df.head(1)"
+%view nested["df"]"""
+    path = tmp_path / "kernel-1"
+    path.mkdir()
+    k1 = _start(kernels, tmp_path)
+    assert k1.execute(code)["status"] == "ok"
+    comm_ids = [c["comm_id"] for c in _explorer_opens(k1)]
+    assert len(comm_ids) == 3
+    df = comm_ids[0]
+    sort_keys = [{"column_index": 0, "ascending": False}]
+    _comm_request(k1, df, "set_sort_columns", sort_keys=sort_keys)
+    row_filter = {
+        "filter_id": "f",
+        "filter_type": "compare",
+        "column_schema": _comm_request(k1, df, "get_schema", column_indices=[0])["columns"][0],
+        "condition": "and",
+        "params": {"op": ">", "value": "1"},
+    }
+    _comm_request(k1, df, "set_row_filters", filters=[row_filter])
+    states = _explorer_states(k1, comm_ids)
+    assert _suspend(k1, path)["status"] == "ok"
+
+    k2 = _start(kernels, tmp_path)
+    _, prepared = k2.control("restore_request", action="prepare", path=str(path))
+    assert prepared["status"] == "ok"
+    assert {c["comm_id"] for c in _explorer_opens(k2)} == set(comm_ids)
+    assert _explorer_states(k2, comm_ids) == states
+    assert states[0]["table_shape"]["num_rows"] == 2
+
+    # The explorer follows its variable, and suspends again.
+    k2.iopub.clear()
+    assert k2.execute("df = pd.DataFrame({'a': [7]})")["status"] == "ok"
+    assert df in [m["content"]["comm_id"] for m in k2.seen("comm_msg")]
+    path = tmp_path / "kernel-2"
+    path.mkdir()
+    assert _suspend(k2, path)["status"] == "ok"
+    assert len(json.loads((path / "manifest.json").read_bytes())["explorers"]) == 3
+
+
+def test_data_explorer_waits_for_its_variable(kernels: list[Kernel], tmp_path: Path) -> None:
+    # Too big to load during prepare.
+    code = """import numpy as np, pandas as pd
+big, replaced, deleted = (pd.DataFrame(np.random.rand(1_000_000, 3)) for _ in range(3))
+%view big
+%view replaced
+%view deleted"""
+    k1, k2, _ = _suspend_and_restore(kernels, tmp_path, code)
+    big, replaced, _ = [c["comm_id"] for c in _explorer_opens(k1)]
+    assert _explorer_opens(k2) == []
+
+    assert k2.execute("replaced = pd.DataFrame({'a': [1]})\ndel deleted")["status"] == "ok"
+    assert [c["comm_id"] for c in _explorer_opens(k2)] == [replaced]
+    assert _comm_request(k2, replaced, "get_state")["table_shape"]["num_rows"] == 1
+
+    k2.iopub.clear()
+    k2.control("restore_request", action="load")
+    assert [c["comm_id"] for c in _explorer_opens(k2)] == [big]

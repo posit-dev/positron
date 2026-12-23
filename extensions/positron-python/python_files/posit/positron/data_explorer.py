@@ -7,10 +7,11 @@
 # pyright: reportOptionalMemberAccess=false
 from __future__ import annotations
 
+import json
 import logging
 import math
 import operator
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from decimal import Decimal
 from types import MappingProxyType
@@ -3150,6 +3151,9 @@ class DataExplorerService:
         # Mapping from comm_id to the corresponding variable path, if any
         self.comm_id_to_path: dict[str, PathKey] = {}
 
+        # The explorers shown inline, in notebook outputs
+        self.inline_comm_ids: set[str] = set()
+
         # Called when comm closure is initiated from the backend
         self._close_callback = None
 
@@ -3171,6 +3175,7 @@ class DataExplorerService:
         *,
         sql_string: str | None = None,
         inline_only: bool = False,
+        state: DataExplorerState | None = None,
     ):
         """
         Set up a new comm and data explorer table query wrapper to handle requests and manage state.
@@ -3196,6 +3201,8 @@ class DataExplorerService:
         inline_only : bool, default False
             If True, the data explorer is for inline display only and
             should not automatically open the full data explorer panel.
+        state : DataExplorerState, default None
+            The filters and sorts to start with, if any.
 
         Returns
         -------
@@ -3207,6 +3214,8 @@ class DataExplorerService:
 
         if comm_id is None:
             comm_id = guid()
+        if inline_only:
+            self.inline_comm_ids.add(comm_id)
 
         comm_open_data = {"title": title, "inline_only": inline_only}
         if variable_path is not None:
@@ -3230,7 +3239,11 @@ class DataExplorerService:
         wrapped_comm.on_msg(self.handle_msg, DataExplorerBackendMessageContent)
 
         self.table_views[comm_id] = _get_table_view(
-            table, wrapped_comm, DataExplorerState(title), self.job_queue, sql_string=sql_string
+            table,
+            wrapped_comm,
+            state or DataExplorerState(title),
+            self.job_queue,
+            sql_string=sql_string,
         )
 
         if variable_path is not None:
@@ -3259,11 +3272,58 @@ class DataExplorerService:
 
         del self.comms[comm_id]
         del self.table_views[comm_id]
+        self.inline_comm_ids.discard(comm_id)
 
         if comm_id in self.comm_id_to_path:
             path = self.comm_id_to_path[comm_id]
             self.path_to_comm_ids[path].remove(comm_id)
             del self.comm_id_to_path[comm_id]
+
+    def suspended_explorers(self, ns: Mapping[str, Any]) -> list[tuple[Any, dict[str, Any]]]:
+        """
+        The table and JSON record of each explorer that is not inline, for a suspend to save.
+
+        The table is None if it can be found again in the namespace, at the variable path.
+        """
+        from .variables import _resolve_value_from_path
+
+        result = []
+        for comm_id, view in self.table_views.items():
+            if comm_id in self.inline_comm_ids:
+                continue
+            path = self.comm_id_to_path.get(comm_id, ())
+            in_ns = (
+                len(path) > 0
+                and decode_access_key(path[0]) in ns
+                and _resolve_value_from_path(ns, path)[0]
+            )
+            record = {
+                "comm_id": comm_id,
+                "title": view.state.name,
+                "variable_path": list(path) if in_ns else None,
+                "sql_string": view.sql_string,
+                "row_filters": [json.loads(f.json()) for f in view.state.row_filters],
+                "sort_keys": [json.loads(k.json()) for k in view.state.sort_keys],
+            }
+            result.append((None if in_ns else view.table, record))
+        return result
+
+    def restore_explorer(self, table, record: dict[str, Any]) -> None:
+        """Reopen an explorer of a suspended session, with the comm ID it had."""
+        title = record["title"]
+        state = DataExplorerState(
+            title,
+            row_filters=[RowFilter.parse_obj(f) for f in record["row_filters"]],
+            sort_keys=[ColumnSortKey.parse_obj(k) for k in record["sort_keys"]],
+        )
+        self.register_table(
+            table,
+            title,
+            variable_path=record["variable_path"],
+            comm_id=record["comm_id"],
+            sql_string=record["sql_string"],
+            state=state,
+        )
 
     def on_comm_closed(self, callback: Callable[[str], None]):
         """Register a callback to invoke when a comm was closed in the backend."""

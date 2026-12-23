@@ -931,3 +931,23 @@ def test_oldest_plots_are_left_out_to_fit(tmp_path: Path) -> None:
         """,
     )
     assert out.strip() == "[2, 3]"
+
+
+def test_unnamed_tables_are_left_out_to_fit(tmp_path: Path) -> None:
+    out = _round_trip(
+        tmp_path,
+        """
+        import numpy as np
+        import pandas as pd
+        run("x = 1")
+        table = pd.DataFrame(np.random.rand(1000, 100))
+        explorers = [(None, {"id": "named"}), (table, {"id": "unnamed"})]
+        assert save(explorers=explorers, max_bytes=300_000)["status"] == "ok"
+        """,
+        """
+        r = restorer()
+        print([record["id"] for _, record in r.load_explorers()])
+        assert r.load("x")
+        """,
+    )
+    assert out.strip() == "['named']"

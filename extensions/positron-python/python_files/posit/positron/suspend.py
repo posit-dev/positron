@@ -524,6 +524,7 @@ def save(
     max_bytes: int | None = None,
     carried: list[tuple[str, str, dict[str, Any], dict[str, Any] | None]] = (),  # type: ignore[assignment]
     plots: Sequence[tuple[Any, dict[str, Any]]] = (),
+    explorers: Sequence[tuple[Any, dict[str, Any]]] = (),
     progress: Callable[[int, int, int, str | None], None] | None = None,
     cancelled: Callable[[], bool] = lambda: False,
 ) -> dict[str, Any]:
@@ -536,6 +537,9 @@ def save(
     `plots` lists the plots to save, oldest first, as tuples of (figure, JSON record). They are
     optional: the oldest are left out to stay within `max_bytes`, and those that cannot be saved
     never fail the save.
+
+    `explorers` lists the open data explorers, as tuples of (table, JSON record). The table is None
+    if it is in the namespace. The others are optional, like plots.
 
     Returns the `suspend_complete` content for a successful save. Raises
     SuspendCancelledError, SuspendBlockedError or MaxBytesExceededError, after removing
@@ -553,17 +557,23 @@ def save(
                 max_bytes=max_bytes,
                 carried=carried,
                 plots=plots,
+                explorers=explorers,
                 progress=progress or (lambda *_: None),
                 cancelled=cancelled,
             )
         except BaseException as err:  # noqa: PERF203
             _clear_directory(Path(path))
+            in_ns = [e for e in explorers if e[0] is None]
             if (
-                not plots
+                not (plots or len(in_ns) < len(explorers))
                 or not isinstance(err, Exception)
                 or isinstance(err, (SuspendCancelledError, SuspendBlockedError))
             ):
                 raise
+            if not plots:
+                logger.info("Saving again without unnamed tables", exc_info=True)
+                explorers = in_ns
+                continue
             keep = len(plots) // 2 if isinstance(err, MaxBytesExceededError) else 0
             logger.info(
                 "Saving again with the newest %d of %d plots", keep, len(plots), exc_info=True
@@ -582,6 +592,7 @@ def _save(
     max_bytes,
     carried,
     plots,
+    explorers,
     progress,
     cancelled,
 ):
@@ -613,12 +624,20 @@ def _save(
     values = {name: ns[name] for name in canon}
     token = uuid.uuid4().hex[:8]
 
-    # The figure of a plot is saved like a variable, under a hidden name if it has no other.
-    for i, (figure, _) in enumerate(plots):
-        if id(figure) not in refs:
-            refs[id(figure)] = f"#{token}.p{i}"
-            values[refs[id(figure)]] = figure
-    plot_objects = [refs[id(figure)] for figure, _ in plots]
+    # The object of a plot or explorer is saved like a variable, under a hidden name if it has no
+    # other.
+    def view_object(value: Any, suffix: str) -> str:
+        if id(value) not in refs:
+            refs[id(value)] = f"#{token}.{suffix}"
+            values[refs[id(value)]] = value
+        return refs[id(value)]
+
+    plot_objects = [view_object(figure, f"p{i}") for i, (figure, _) in enumerate(plots)]
+    explorer_objects = [
+        None if table is None else view_object(table, f"e{i}")
+        for i, (table, _) in enumerate(explorers)
+    ]
+    view_objects = {name for name in [*plot_objects, *explorer_objects] if name is not None}
 
     # Canvases are not saved, and lead to the kernel.
     stop = {*refs, id(ns), id(builtins.__dict__), *(id(figure.canvas) for figure, _ in plots)}
@@ -700,7 +719,7 @@ def _save(
         broken = [n for n, e in entries.items() if unsaved.intersection(e["load_deps"])]
         for name in broken:
             remove(entries.pop(name))
-        needed = {d for e in entries.values() for d in e["load_deps"]}.union(plot_objects)
+        needed = {d for e in entries.values() for d in e["load_deps"]} | view_objects
         needed -= entries.keys() | unsaved | set(broken)
         if not broken and not needed:
             break
@@ -803,6 +822,11 @@ def _save(
             {**record, "object": name}
             for name, (_, record) in zip(plot_objects, plots, strict=True)
             if name in entries
+        ],
+        "explorers": [
+            {**record, "object": name}
+            for name, (_, record) in zip(explorer_objects, explorers, strict=True)
+            if name is None or name in entries
         ],
     }
     _fsync_write(
@@ -1030,6 +1054,17 @@ class Restorer:
             self.load(name)
         self._release()
         return plots
+
+    def load_explorers(self) -> list[tuple[Any, dict[str, Any]]]:
+        """The saved explorers, as `save` takes them. Loads the tables that are not variables."""
+        explorers = []
+        for record in self.manifest.get("explorers", []):
+            # A table that fails to load is logged, and its explorer left out.
+            with contextlib.suppress(Exception):
+                name = record["object"]
+                explorers.append((None if name is None else self.get(name), record))
+        self._release()
+        return explorers
 
     def _release(self) -> None:
         # Values loaded only to resolve references are not needed once nothing is pending.

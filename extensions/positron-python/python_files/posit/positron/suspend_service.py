@@ -24,6 +24,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .access_keys import decode_access_key
 from .suspend import (
     MaxBytesExceededError,
     ProcessSnapshot,
@@ -34,6 +35,7 @@ from .suspend import (
     estimate_size,
     save,
 )
+from .variables import _resolve_value_from_path
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -84,6 +86,8 @@ class SuspendService:
         self._chain_running = False
         self._priority: collections.deque[str] = collections.deque()
         self._deleted: list[str] = []
+        # Data explorers to reopen once their variable has loaded.
+        self._explorers: list[tuple[Any, dict[str, Any]]] = []
 
     @property
     def supported(self) -> bool:
@@ -265,6 +269,10 @@ class SuspendService:
                 max_bytes=content.get("max_bytes"),
                 carried=carried,
                 plots=self.kernel.plots_service.suspended_plots(),
+                explorers=[
+                    *self.kernel.data_explorer_service.suspended_explorers(shell.user_ns),
+                    *self._explorers,
+                ],
                 progress=progress,
                 cancelled=self._cancel.is_set,
             )
@@ -363,8 +371,12 @@ class SuspendService:
         warnings = restorer.restore_process_state(self.kernel.shell)
         # Before other objects, so a figure and the variables that use it are the same objects.
         self.kernel.plots_service.restore_plots(restorer.load_plots())
+        self._explorers = restorer.load_explorers()
         restorer.load_small(PREPARE_SECONDS, PREPARE_BYTES)
         self.restorer = restorer
+        self._reopen_explorers()
+        # Load the variables of open explorers first.
+        self._priority.extend(_explorer_variable(record) for _, record in self._explorers)
         self._events_enabled = True
         return {
             "status": "ok",
@@ -378,6 +390,28 @@ class SuspendService:
     def _after_prepare(self) -> None:
         self.kernel.variables_service.send_refresh_event()
         self._maybe_complete()
+
+    def _reopen_explorers(self) -> None:
+        """Reopen the data explorers of the suspended session whose variable has loaded."""
+        restorer = self.restorer
+        ns = self.kernel.shell.user_ns
+        waiting = []
+        for table, record in self._explorers:
+            if table is None:
+                name = _explorer_variable(record)
+                if name not in ns:
+                    # Neither pending nor failed: the user deleted it, or it was not saved.
+                    if name in restorer.pending or name in restorer.failed:  # type: ignore[union-attr]
+                        waiting.append((table, record))
+                    continue
+                found, table = _resolve_value_from_path(ns, record["variable_path"])
+                if not found:
+                    continue
+            try:
+                self.kernel.data_explorer_service.restore_explorer(table, record)
+            except Exception:
+                logger.warning("Could not reopen a data explorer", exc_info=True)
+        self._explorers = waiting
 
     def _on_restore_event(self, name: str, state: str, error: str | None) -> None:
         restorer = self.restorer
@@ -404,6 +438,12 @@ class SuspendService:
         except Exception:
             logger.exception("Error updating variables")
         if state != "loading":
+            if state == "discarded":
+                # The filters and sorts are not for the value that replaced it.
+                for _, record in self._explorers:
+                    if _explorer_variable(record) == name:
+                        record.update(row_filters=[], sort_keys=[])
+            self._reopen_explorers()
             self._maybe_complete()
 
     def _maybe_complete(self) -> None:
@@ -500,6 +540,11 @@ class SuspendService:
     def discard(self, names: list[str] | None) -> None:
         if self.restorer is not None:
             self.restorer.discard(names)
+
+
+def _explorer_variable(record: dict[str, Any]) -> str:
+    """The variable that the table of a saved data explorer is in."""
+    return decode_access_key(record["variable_path"][0])
 
 
 def _directory_size(path: str) -> int:
