@@ -30,6 +30,9 @@ interface CondaPackageInfo {
 
 type CondaSearchResult = Record<string, CondaPackageInfo[]>;
 
+/** Errors that `conda search` reports when no packages match. The second name is from conda 26.3.0 and later. */
+const NO_MATCH_EXCEPTIONS = ['PackagesNotFoundError', 'PackagesNotFoundInChannelsError'];
+
 /**
  * Parse and validate conda search JSON output.
  * TODO: Replace with an alternative like Zod at some point.
@@ -39,6 +42,15 @@ function parseCondaSearchResult(jsonString: string): CondaSearchResult {
 
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
         throw new Error('Expected conda search result to be an object');
+    }
+
+    // On failure, conda prints an error object instead of the search result.
+    const { exception_name: exceptionName, error } = parsed as Record<string, unknown>;
+    if (typeof exceptionName === 'string') {
+        if (NO_MATCH_EXCEPTIONS.includes(exceptionName)) {
+            return {};
+        }
+        throw new Error(`conda search failed: ${typeof error === 'string' ? error : exceptionName}`);
     }
 
     const result: CondaSearchResult = {};
@@ -53,6 +65,11 @@ function parseCondaSearchResult(jsonString: string): CondaSearchResult {
             const { version, timestamp } = pkg as Record<string, unknown>;
             if (typeof version !== 'string') {
                 throw new Error(`Expected version at ${name}[${index}] to be a string`);
+            }
+            // Some old builds (for example on conda-forge) have no timestamp.
+            // Use 0 so that they sort as the oldest builds.
+            if (timestamp === undefined) {
+                return { version, timestamp: 0 };
             }
             if (typeof timestamp !== 'number') {
                 throw new Error(`Expected timestamp at ${name}[${index}] to be a number`);
@@ -169,31 +186,20 @@ export class CondaPackageManager implements IPackageManager {
             throw new vscode.CancellationError();
         }
 
-        await this._ensureConda();
+        // Use wildcard pattern for partial matching
+        const json = await this._searchConda(`*${query}*`, token);
 
-        try {
-            // Use wildcard pattern for partial matching
-            const result = await this._executeCondaWithOutput(['search', `*${query}*`, '--json'], token);
-            const json = parseCondaSearchResult(result);
-
-            // Return unique package names with the latest version (sorted by timestamp)
-            return Object.keys(json).map((name) => {
-                const versions = json[name];
-                const latest = versions.reduce((a, b) => (a.timestamp > b.timestamp ? a : b));
-                return {
-                    id: name,
-                    name: name,
-                    displayName: name,
-                    version: latest.version,
-                };
-            });
-        } catch (e) {
-            if (e instanceof vscode.CancellationError) {
-                throw e;
-            }
-            // Return empty array if search fails (e.g., no matches)
-            return [];
-        }
+        // Return unique package names with the latest version (sorted by timestamp)
+        return Object.keys(json).map((name) => {
+            const versions = json[name];
+            const latest = versions.reduce((a, b) => (a.timestamp > b.timestamp ? a : b));
+            return {
+                id: name,
+                name: name,
+                displayName: name,
+                version: latest.version,
+            };
+        });
     }
 
     async searchPackageVersions(name: string, token?: vscode.CancellationToken): Promise<string[]> {
@@ -201,28 +207,18 @@ export class CondaPackageManager implements IPackageManager {
             throw new vscode.CancellationError();
         }
 
-        await this._ensureConda();
+        const json = await this._searchConda(name, token);
 
-        try {
-            const result = await this._executeCondaWithOutput(['search', name, '--json'], token);
-            const json = parseCondaSearchResult(result);
-
-            // Get all unique versions for this package
-            const packageInfo = json[name];
-            if (!packageInfo) {
-                return [];
-            }
-
-            // Sort by timestamp descending and extract unique versions
-            const sorted = [...packageInfo].sort((a, b) => b.timestamp - a.timestamp);
-            const versions = [...new Set(sorted.map((p) => p.version))];
-            return versions;
-        } catch (e) {
-            if (e instanceof vscode.CancellationError) {
-                throw e;
-            }
+        // Get all unique versions for this package
+        const packageInfo = json[name];
+        if (!packageInfo) {
             return [];
         }
+
+        // Sort by timestamp descending and extract unique versions
+        const sorted = [...packageInfo].sort((a, b) => b.timestamp - a.timestamp);
+        const versions = [...new Set(sorted.map((p) => p.version))];
+        return versions;
     }
 
     async resolvePackageName(name: string, token?: vscode.CancellationToken): Promise<string | undefined> {
@@ -365,6 +361,26 @@ export class CondaPackageManager implements IPackageManager {
             await terminalService.sendCommand(condaFile, args, token);
         } finally {
             disposable?.dispose();
+        }
+    }
+
+    /**
+     * Run `conda search` and parse its output. A search with no matches gives an
+     * empty result. Any other failure (such as a connection error, or conda not being
+     * available) is logged and thrown.
+     */
+    private async _searchConda(pattern: string, token?: vscode.CancellationToken): Promise<CondaSearchResult> {
+        try {
+            await this._ensureConda();
+            const output = await this._executeCondaWithOutput(['search', pattern, '--json'], token);
+            return parseCondaSearchResult(output);
+        } catch (e) {
+            // Cancellation kills conda, which leaves empty or partial output that does not parse.
+            if (token?.isCancellationRequested) {
+                throw new vscode.CancellationError();
+            }
+            traceWarn(`conda search for "${pattern}" failed: ${e}`);
+            throw e;
         }
     }
 

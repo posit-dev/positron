@@ -10,7 +10,7 @@ import { interfaces } from 'inversify';
 import * as positron from 'positron';
 import * as sinon from 'sinon';
 import * as vscode from 'vscode';
-import { IProcessServiceFactory } from '../../client/common/process/types';
+import { IProcessService, IProcessServiceFactory } from '../../client/common/process/types';
 import { ITerminalService, ITerminalServiceFactory } from '../../client/common/terminal/types';
 import { IComponentAdapter, ICondaService } from '../../client/interpreter/contracts';
 import { IServiceContainer } from '../../client/ioc/types';
@@ -224,6 +224,123 @@ suite('Conda Package Manager', () => {
             const [executable, args] = sendCommandStub.firstCall.args;
             assert.strictEqual(executable, condaFile);
             assert.deepStrictEqual(args, ['update', '--prefix', condaEnvPath, '--all', '-y']);
+        });
+    });
+
+    suite('search', () => {
+        let execStub: sinon.SinonStub;
+        let traceWarnStub: sinon.SinonStub;
+
+        setup(() => {
+            execStub = sinon.stub();
+            traceWarnStub = sinon.stub(logging, 'traceWarn');
+            const processServiceFactory = mock<IProcessServiceFactory>({
+                create: () => Promise.resolve(mock<IProcessService>({ exec: execStub })),
+            });
+            const baseContainer = serviceContainer;
+            serviceContainer = mock<IServiceContainer>({
+                get: <T>(serviceIdentifier: interfaces.ServiceIdentifier<T>) =>
+                    serviceIdentifier === IProcessServiceFactory
+                        ? (processServiceFactory as T)
+                        : baseContainer.get<T>(serviceIdentifier),
+            });
+            condaPackageManager = new CondaPackageManager(pythonPath, messageEmitter, serviceContainer, session);
+        });
+
+        // Old conda-forge builds have no timestamp.
+        const searchOutput = JSON.stringify({
+            numpy: [
+                { version: '1.9.3', build: 'old' },
+                { version: '2.1.0', timestamp: 2000 },
+                { version: '2.0.0', timestamp: 1000 },
+            ],
+        });
+
+        test('searchPackages accepts builds without a timestamp', async () => {
+            execStub.resolves({ stdout: searchOutput });
+
+            const packages = await condaPackageManager.searchPackages('numpy', cancellationToken);
+
+            assert.deepStrictEqual(packages, [{ id: 'numpy', name: 'numpy', displayName: 'numpy', version: '2.1.0' }]);
+        });
+
+        test('searchPackageVersions sorts builds without a timestamp last', async () => {
+            execStub.resolves({ stdout: searchOutput });
+
+            const versions = await condaPackageManager.searchPackageVersions('numpy', cancellationToken);
+
+            assert.deepStrictEqual(versions, ['2.1.0', '2.0.0', '1.9.3']);
+        });
+
+        // conda 26.3.0 and later use the second name.
+        ['PackagesNotFoundError', 'PackagesNotFoundInChannelsError'].forEach((exceptionName) => {
+            test(`a search with no matches (${exceptionName}) is empty and logs no warning`, async () => {
+                execStub.resolves({
+                    stdout: JSON.stringify({
+                        error: `${exceptionName}: The following packages are not available`,
+                        exception_name: exceptionName,
+                    }),
+                });
+
+                const packages = await condaPackageManager.searchPackages('nothing', cancellationToken);
+                const versions = await condaPackageManager.searchPackageVersions('nothing', cancellationToken);
+
+                assert.deepStrictEqual({ packages, versions }, { packages: [], versions: [] });
+                sinon.assert.notCalled(traceWarnStub);
+            });
+        });
+
+        const searchMethods = ['searchPackages', 'searchPackageVersions'] as const;
+        searchMethods.forEach((method) => {
+            test(`${method} logs and throws a conda error`, async () => {
+                execStub.resolves({
+                    stdout: JSON.stringify({
+                        error: 'CondaHTTPError: HTTP 000 CONNECTION FAILED',
+                        exception_name: 'CondaHTTPError',
+                    }),
+                });
+
+                await assert.rejects(
+                    () => condaPackageManager[method]('numpy', cancellationToken),
+                    /HTTP 000 CONNECTION FAILED/,
+                );
+                sinon.assert.calledOnce(traceWarnStub);
+            });
+
+            test(`${method} logs and throws when conda is not available`, async () => {
+                condaService.isCondaAvailable = () => Promise.resolve(false);
+
+                await assert.rejects(
+                    () => condaPackageManager[method]('numpy', cancellationToken),
+                    /conda is not available/,
+                );
+                sinon.assert.calledOnce(traceWarnStub);
+            });
+
+            test(`${method} logs and throws for invalid output`, async () => {
+                execStub.resolves({ stdout: JSON.stringify({ numpy: [{ version: '1.0', timestamp: 'bad' }] }) });
+
+                await assert.rejects(
+                    () => condaPackageManager[method]('numpy', cancellationToken),
+                    /Expected timestamp at numpy\[0\] to be a number/,
+                );
+                sinon.assert.calledOnce(traceWarnStub);
+            });
+
+            test(`${method} logs no warning when canceled while conda runs`, async () => {
+                const source = new vscode.CancellationTokenSource();
+                // Cancellation kills conda, and exec resolves with the output so far.
+                execStub.callsFake(async () => {
+                    source.cancel();
+                    return { stdout: '' };
+                });
+
+                await assert.rejects(
+                    () => condaPackageManager[method]('numpy', source.token),
+                    (e) => e instanceof vscode.CancellationError,
+                );
+                sinon.assert.notCalled(traceWarnStub);
+            });
         });
     });
 
