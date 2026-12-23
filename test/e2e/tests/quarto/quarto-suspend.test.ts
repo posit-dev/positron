@@ -79,7 +79,7 @@ test.describe('Quarto - Suspend', {
 			await editors.waitForActiveTab(FILE_NAME);
 			await expect(suspendedIcon).toBeVisible();
 			await editors.clickTab(FILE_NAME);
-			await inlineQuarto.runCellAndWaitForOutput({ cellLine: 12, outputLine: 13 });
+			await inlineQuarto.runCellAndWaitForOutput({ cellLine: 12, outputLine: 13, target: inlineQuarto.inlineOutput.last() });
 			await inlineQuarto.expectKernelIdle();
 			await inlineQuarto.expectOutputContainsText('43', { index: 1 });
 		});
