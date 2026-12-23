@@ -152,6 +152,24 @@ export default class SSHConnection extends EventEmitter implements SSHTransport 
 		});
 	}
 
+	uploadFile(localPath: string, remotePath: string): Promise<void> {
+		return this.connect().then(() => {
+			return new Promise<void>((resolve, reject) => {
+				this.sshConnection!.sftp((err, sftp) => {
+					if (err) {
+						return reject(err);
+					}
+					sftp.fastPut(localPath, remotePath, err => {
+						if (err) {
+							return reject(err);
+						}
+						resolve();
+					});
+				});
+			});
+		});
+	}
+
 	/**
 	 * Forward out
 	 */

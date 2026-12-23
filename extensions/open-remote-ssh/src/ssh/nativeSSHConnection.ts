@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 
 import * as cp from 'child_process';
+import * as fs from 'fs';
 import * as net from 'net';
 import type Log from '../common/logger';
 import { findRandomPort } from '../common/ports';
@@ -108,6 +109,54 @@ export default class NativeSSHConnection implements SSHTransport {
 		await this.closeTunnel();
 		const commands = [...this.commands];
 		await Promise.all(commands.map(command => this.stopProcess(command)));
+	}
+
+	uploadFile(localPath: string, remotePath: string): Promise<void> {
+		const escapedRemotePath = remotePath.replace(/'/g, `'\\''`);
+		const args = [...this.connectionArgs(), '-T', '--', this.target(), `cat > '${escapedRemotePath}'`];
+		this.options.logger.trace(`Spawning native SSH upload: ${this.options.executable} ${args.slice(0, -1).join(' ')}`);
+
+		return new Promise((resolve, reject) => {
+			const child = cp.spawn(this.options.executable, args, { stdio: 'pipe', windowsHide: true });
+			this.commands.add(child);
+			const input = fs.createReadStream(localPath);
+			let stderr = '';
+			let settled = false;
+
+			const finish = (error?: Error) => {
+				if (settled) {
+					return;
+				}
+				settled = true;
+				this.commands.delete(child);
+				if (error) {
+					reject(error);
+				} else {
+					resolve();
+				}
+			};
+
+			input.once('error', error => {
+				child.kill();
+				finish(error);
+			});
+			child.stdin.once('error', error => {
+				input.destroy();
+				finish(error);
+			});
+			child.stderr.on('data', data => stderr += data.toString());
+			child.once('error', error => finish(error));
+			child.once('close', (code, signal) => {
+				if (code === 0) {
+					finish();
+				} else if (signal) {
+					finish(new Error(`OpenSSH was terminated by signal ${signal}`));
+				} else {
+					finish(new Error(stderr.trim() || `OpenSSH exited with status ${code}`));
+				}
+			});
+			input.pipe(child.stdin);
+		});
 	}
 
 	private appendParams(command: string, params?: string[]): string {
