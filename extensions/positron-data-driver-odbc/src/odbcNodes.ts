@@ -55,14 +55,14 @@ export interface IOdbcPreviewHost {
  * Asking for the two we render keeps the response to what the tree can show, and keeps system
  * catalogs out of the user's way.
  */
-export async function fetchTables(client: IOdbcQueryClient): Promise<OdbcTableRef[]> {
+export async function fetchTables(client: IOdbcQueryClient, systemSchemaPatterns: readonly RegExp[] = []): Promise<OdbcTableRef[]> {
 	const rows = await client.tables(null, null, null, 'TABLE,VIEW');
 	return rows.map(row => ({
 		catalog: optionalString(row['TABLE_CAT']),
 		schema: optionalString(row['TABLE_SCHEM']),
 		name: String(row['TABLE_NAME'] ?? ''),
 		kind: /view/i.test(String(row['TABLE_TYPE'] ?? '')) ? 'view' as const : 'table' as const,
-	})).filter(ref => ref.name.length > 0);
+	})).filter(ref => ref.name.length > 0 && !(ref.schema !== undefined && systemSchemaPatterns.some(pattern => pattern.test(ref.schema))));
 }
 
 /** Coerces an ODBC catalog value to a string, treating null and empty as "not applicable". */

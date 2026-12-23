@@ -123,7 +123,8 @@ export class OdbcConnection implements positron.DataConnection, IOdbcPreviewHost
 		private readonly _connectionString: string,
 		private readonly _dialect: OdbcDialect,
 		private readonly _dataExplorerHandler: IOdbcDataExplorerHost,
-		private readonly _logger?: positron.DataConnectionLogger
+		private readonly _logger?: positron.DataConnectionLogger,
+		private readonly _systemSchemaPatterns: readonly RegExp[] = []
 	) { }
 
 	/**
@@ -161,7 +162,7 @@ export class OdbcConnection implements positron.DataConnection, IOdbcPreviewHost
 	 */
 	async getChildren(): Promise<positron.DataConnectionNode[]> {
 		this._ensureConnected();
-		this._tables ??= await fetchTables(this._client!);
+		this._tables ??= await fetchTables(this._client!, this._systemSchemaPatterns);
 		return createRootNodes(this._tables, this._client!, this);
 	}
 
