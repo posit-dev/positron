@@ -8,9 +8,10 @@ from __future__ import annotations
 import io
 import itertools
 import logging
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from ..plot_comm import PlotUnit
+from ..plot_comm import PlotMetadata, PlotUnit
+from ..plots import HOLOVIEWS_KIND
 from ..session_mode import SessionMode
 
 if TYPE_CHECKING:
@@ -206,11 +207,27 @@ def display_holoviews(obj: Dimensioned) -> None:
         publish_display_data({"text/plain": repr(obj), **data}, metadata)
 
 
+def restore_plot(figure: Figure, record: dict[str, Any]) -> None:
+    """Reopen the plot of a figure from a suspended session."""
+    global _plot_numbers
+    number = record["figure_num"]
+    _open_plot(figure, tuple(record["intrinsic_size"]), number, PlotMetadata(**record["metadata"]))
+    # Number new plots after the restored ones.
+    _plot_numbers = itertools.count(max(number + 1, next(_plot_numbers)))
+
+
 def _show_in_plots_pane(figure: Figure) -> None:
     """Open a matplotlib figure in the Plots pane."""
-    from ..positron_ipkernel import PositronIPyKernel
+    _open_plot(figure, tuple(figure.get_size_inches()), next(_plot_numbers))
 
-    intrinsic_size = tuple(figure.get_size_inches())
+
+def _open_plot(
+    figure: Figure,
+    intrinsic_size: tuple[int, int],
+    number: int,
+    metadata: PlotMetadata | None = None,
+) -> None:
+    from ..positron_ipkernel import PositronIPyKernel
 
     def render(size: RenderSize | None, pixel_ratio: float, format_: str) -> bytes:
         if size is None:
@@ -230,4 +247,12 @@ def _show_in_plots_pane(figure: Figure) -> None:
             return buffer.getvalue()
 
     kernel = cast("PositronIPyKernel", PositronIPyKernel.instance())
-    kernel.plots_service.create_plot(render, intrinsic_size, "HoloViews", next(_plot_numbers))
+    kernel.plots_service.create_plot(
+        render,
+        intrinsic_size,
+        HOLOVIEWS_KIND,
+        number,
+        pre_render=metadata is None,
+        figure=figure,
+        metadata=metadata,
+    )

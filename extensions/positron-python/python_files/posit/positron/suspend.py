@@ -49,7 +49,7 @@ from .access_keys import encode_access_key
 from .utils import get_qualname
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -118,11 +118,10 @@ def _identity_meaningful(value: Any) -> bool:
         return False
     if t in (tuple, frozenset) and not value:
         return False
-    if isinstance(value, types.ModuleType):
+    if isinstance(value, (types.ModuleType, types.BuiltinFunctionType)):
         return False
     return not (
-        isinstance(value, (type, types.FunctionType, types.BuiltinFunctionType))
-        and _cp._should_pickle_by_reference(value)  # noqa: SLF001
+        isinstance(value, (type, types.FunctionType)) and _cp._should_pickle_by_reference(value)  # noqa: SLF001
     )
 
 
@@ -524,6 +523,7 @@ def save(
     unserializable: str = "skip",
     max_bytes: int | None = None,
     carried: list[tuple[str, str, dict[str, Any], dict[str, Any] | None]] = (),  # type: ignore[assignment]
+    plots: Sequence[tuple[Any, dict[str, Any]]] = (),
     progress: Callable[[int, int, int, str | None], None] | None = None,
     cancelled: Callable[[], bool] = lambda: False,
 ) -> dict[str, Any]:
@@ -533,26 +533,42 @@ def save(
     `carried` lists failed objects from an earlier restore to copy into this one, as tuples of
     (name, file path, manifest entry, variables record).
 
+    `plots` lists the plots to save, oldest first, as tuples of (figure, JSON record). They are
+    optional: the oldest are left out to stay within `max_bytes`, and those that cannot be saved
+    never fail the save.
+
     Returns the `suspend_complete` content for a successful save. Raises
     SuspendCancelledError, SuspendBlockedError or MaxBytesExceededError, after removing
     everything it wrote.
     """
-    try:
-        return _save(
-            ns,
-            names,
-            Path(path),
-            snapshot=snapshot,
-            execution_count=execution_count,
-            unserializable=unserializable,
-            max_bytes=max_bytes,
-            carried=carried,
-            progress=progress or (lambda *_: None),
-            cancelled=cancelled,
-        )
-    except BaseException:
-        _clear_directory(Path(path))
-        raise
+    while True:
+        try:
+            return _save(
+                ns,
+                names,
+                Path(path),
+                snapshot=snapshot,
+                execution_count=execution_count,
+                unserializable=unserializable,
+                max_bytes=max_bytes,
+                carried=carried,
+                plots=plots,
+                progress=progress or (lambda *_: None),
+                cancelled=cancelled,
+            )
+        except BaseException as err:  # noqa: PERF203
+            _clear_directory(Path(path))
+            if (
+                not plots
+                or not isinstance(err, Exception)
+                or isinstance(err, (SuspendCancelledError, SuspendBlockedError))
+            ):
+                raise
+            keep = len(plots) // 2 if isinstance(err, MaxBytesExceededError) else 0
+            logger.info(
+                "Saving again with the newest %d of %d plots", keep, len(plots), exc_info=True
+            )
+            plots = plots[len(plots) - keep :]
 
 
 def _save(
@@ -565,6 +581,7 @@ def _save(
     unserializable,
     max_bytes,
     carried,
+    plots,
     progress,
     cancelled,
 ):
@@ -595,7 +612,16 @@ def _save(
     # Objects reached from more than one variable are saved once, under a hidden name.
     values = {name: ns[name] for name in canon}
     token = uuid.uuid4().hex[:8]
-    stop = {*refs, id(ns), id(builtins.__dict__)}
+
+    # The figure of a plot is saved like a variable, under a hidden name if it has no other.
+    for i, (figure, _) in enumerate(plots):
+        if id(figure) not in refs:
+            refs[id(figure)] = f"#{token}.p{i}"
+            values[refs[id(figure)]] = figure
+    plot_objects = [refs[id(figure)] for figure, _ in plots]
+
+    # Canvases are not saved, and lead to the kernel.
+    stop = {*refs, id(ns), id(builtins.__dict__), *(id(figure.canvas) for figure, _ in plots)}
     for i, value in enumerate(_shared_objects(list(values.values()), stop)):
         values[f"#{token}.{i}"] = value
         refs[id(value)] = f"#{token}.{i}"
@@ -674,7 +700,7 @@ def _save(
         broken = [n for n, e in entries.items() if unsaved.intersection(e["load_deps"])]
         for name in broken:
             remove(entries.pop(name))
-        needed = {d for e in entries.values() for d in e["load_deps"]}
+        needed = {d for e in entries.values() for d in e["load_deps"]}.union(plot_objects)
         needed -= entries.keys() | unsaved | set(broken)
         if not broken and not needed:
             break
@@ -773,6 +799,11 @@ def _save(
         "aliases": aliases,
         "objects": entries,
         "failed": failed,
+        "plots": [
+            {**record, "object": name}
+            for name, (_, record) in zip(plot_objects, plots, strict=True)
+            if name in entries
+        ],
     }
     _fsync_write(
         path / "manifest.json",
@@ -987,6 +1018,18 @@ class Restorer:
         finally:
             self._release()
         return True
+
+    def load_plots(self) -> list[tuple[Any, dict[str, Any]]]:
+        """Load the figures of the saved plots, as `save` takes them, and what drawing them needs."""
+        plots = []
+        for record in self.manifest.get("plots", []):
+            # A figure that fails to load is logged, and its plot left out.
+            with contextlib.suppress(Exception):
+                plots.append((self.get(record["object"]), record))
+        for name in self.dependencies(record["object"] for _, record in plots):
+            self.load(name)
+        self._release()
+        return plots
 
     def _release(self) -> None:
         # Values loaded only to resolve references are not needed once nothing is pending.

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import sys
 import uuid
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
@@ -33,11 +34,16 @@ from .positron_comm import CommMessage, JsonRpcErrorCode, PositronComm
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from matplotlib.figure import Figure
+
     from .session_mode import SessionMode
     from .utils import JsonRecord
 
 logger = logging.getLogger(__name__)
 
+
+# The kind of the plots that `patch/holoviews.py` opens.
+HOLOVIEWS_KIND = "HoloViews"
 
 # Formats for which a size in inches is exact.
 VECTOR_FORMATS = ("pdf", "svg")
@@ -132,6 +138,8 @@ class Plot:
     pixels_per_inch
         An optional callable that returns the pixels per inch, at a pixel ratio of 1, of the
         plot's last render. Sent with every render so the frontend can convert pixels to inches.
+    figure
+        The matplotlib figure that `render` draws, to save when the session is suspended.
     """
 
     def __init__(
@@ -147,6 +155,7 @@ class Plot:
         on_close: Callable[[], None] | None = None,
         origin: PlotOrigin | None = None,
         pixels_per_inch: Callable[[], float | None] | None = None,
+        figure: Figure | None = None,
     ) -> None:
         self._comm = comm
         self._render = render
@@ -159,6 +168,7 @@ class Plot:
         self._on_close = on_close
         self._origin = origin
         self._pixels_per_inch = pixels_per_inch
+        self.figure = figure
 
         self._closed = False
 
@@ -314,18 +324,42 @@ class Plot:
             ).dict()
         self._comm.send_result(data=result)
 
-    def _handle_get_metadata(self) -> None:
-        result = PlotMetadata(
+    def _metadata(self) -> PlotMetadata:
+        return PlotMetadata(
             name=_plot_name(self._kind, self._figure_num),
             kind=self._kind,
             execution_id=self._execution_id,
             code=self._code,
             origin=self._origin,
-        ).dict()
-        self._comm.send_result(data=result)
+        )
+
+    def _handle_get_metadata(self) -> None:
+        self._comm.send_result(data=self._metadata().dict())
+
+    def suspend_record(self) -> dict[str, Any]:
+        """What a suspend saves with the figure, as JSON data."""
+        return {
+            "metadata": self._metadata().dict(),
+            "figure_num": self._figure_num,
+            "intrinsic_size": [float(x) for x in self._intrinsic_size],
+        }
 
     def _handle_close(self, _msg: JsonRecord) -> None:
         self.close()
+
+
+def _load_matplotlib_backend() -> None:
+    """
+    Load the session's matplotlib backend, as creating a first figure does.
+
+    Otherwise pyplot loads it when the user next plots, which closes open figures in some
+    versions of matplotlib.
+    """
+    if "positron.matplotlib_backend.console" not in sys.modules:
+        import matplotlib
+        import matplotlib.pyplot as plt
+
+        plt.switch_backend(matplotlib.get_backend())
 
 
 def _plot_name(kind: str, figure_num: int | str) -> str:
@@ -380,6 +414,8 @@ class PlotsService:
         *,
         pre_render: bool = True,
         pixels_per_inch: Callable[[], float | None] | None = None,
+        figure: Figure | None = None,
+        metadata: PlotMetadata | None = None,
     ) -> Plot:
         """
         Create a plot for the execute_request currently being handled.
@@ -401,6 +437,10 @@ class PlotsService:
             drawn yet, so the frontend doesn't show an empty image that a later show replaces.
         pixels_per_inch
             An optional callable that returns the pixels per inch of the plot's last render.
+        figure
+            The matplotlib figure that `render` draws, to save when the session is suspended.
+        metadata
+            The metadata of a plot restored from a suspend, instead of the current execution's.
 
         See Also
         --------
@@ -424,7 +464,10 @@ class PlotsService:
             except Exception:
                 logger.warning("Failed to generate pre-render for comm_open", exc_info=True)
 
-        execution_id, code, origin = _current_execution()
+        if metadata is None:
+            execution_id, code, origin = _current_execution()
+        else:
+            execution_id, code, origin = metadata.execution_id, metadata.code, metadata.origin
 
         plot_comm = PositronComm.create(self._target_name, comm_id, data=open_data)
         plot = Plot(
@@ -439,6 +482,7 @@ class PlotsService:
             on_close,
             origin,
             pixels_per_inch,
+            figure,
         )
         self.register_plot(plot)
         return plot
@@ -452,6 +496,33 @@ class PlotsService:
         """Stop tracking a closed plot."""
         if plot in self._plots:
             self._plots.remove(plot)
+
+    def suspended_plots(self) -> list[tuple[Figure, dict[str, Any]]]:
+        """The figure and record of each open plot, oldest first, for a suspend to save."""
+        result = []
+        for plot in self._plots:
+            if plot.figure is None:
+                continue
+            record = plot.suspend_record()
+            if record["metadata"]["kind"] != HOLOVIEWS_KIND:
+                from .matplotlib_backend import console
+
+                record["pyplot"] = console.pyplot_record(plot.figure)
+            result.append((plot.figure, record))
+        return result
+
+    def restore_plots(self, plots: list[tuple[Figure, dict[str, Any]]]) -> None:
+        """Reopen the plots of a suspended session."""
+        for figure, record in plots:
+            try:
+                if record["metadata"]["kind"] == HOLOVIEWS_KIND:
+                    from .patch.holoviews import restore_plot
+                else:
+                    _load_matplotlib_backend()
+                    from .matplotlib_backend.console import restore_plot
+                restore_plot(figure, record)
+            except Exception:  # noqa: PERF203
+                logger.warning("Could not restore a plot", exc_info=True)
 
     def shutdown(self) -> None:
         """Shutdown the plots service."""

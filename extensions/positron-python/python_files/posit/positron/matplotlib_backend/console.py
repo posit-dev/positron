@@ -26,7 +26,7 @@ import logging
 import re
 import warnings
 import weakref
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -34,12 +34,13 @@ from matplotlib.backend_bases import FigureManagerBase
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 
 from ..execute_request import current_execute_request
-from ..plot_comm import PlotUnit
+from ..plot_comm import PlotMetadata, PlotUnit
 from .backend import Backend
 from .registry import registry
 
 if TYPE_CHECKING:
     from IPython.core.interactiveshell import ExecutionInfo, ExecutionResult, InteractiveShell
+    from matplotlib.artist import Artist
     from matplotlib.figure import Figure
 
     from ..plot_comm import RenderSize
@@ -286,6 +287,8 @@ class FigureManagerPositron(FigureManagerBase):
         The canvas for this figure.
     num
         The figure number.
+    restored
+        The metadata of the figure's plot, if it is restored from a suspend.
 
     Attributes
     ----------
@@ -295,7 +298,9 @@ class FigureManagerPositron(FigureManagerBase):
 
     canvas: FigureCanvasPositron  # type: ignore
 
-    def __init__(self, canvas: FigureCanvasPositron, num: int | str):
+    def __init__(
+        self, canvas: FigureCanvasPositron, num: int | str, restored: PlotMetadata | None = None
+    ):
         from ..patch.ipywidgets import is_capturing
         from ..positron_ipkernel import PositronIPyKernel
 
@@ -305,7 +310,7 @@ class FigureManagerPositron(FigureManagerBase):
 
         # Detect which plotting library was used. Stored so `detach_library_figures`
         # can decide whether this figure should be detached after each cell.
-        kind = _detect_plotting_library()
+        kind = _detect_plotting_library() if restored is None else restored.kind
         self.plotting_library = kind
 
         # Create the plot instance via the plots service, which opens it in the Plots pane.
@@ -317,11 +322,16 @@ class FigureManagerPositron(FigureManagerBase):
             num,
             self._on_close,
             pixels_per_inch=lambda: canvas.pixels_per_inch,
+            figure=canvas.figure,
+            metadata=restored,
         )
         # A figure created while an ipywidgets Output is capturing is only added to the Plots
         # pane if it's not shown inside the Output; see `show` and `_detach_library_figures`.
         self._plot: Plot | None = None
-        if kind not in _NO_PLOT_KINDS and not is_capturing():
+        if restored is not None:
+            # The frontend renders the restored plots it shows.
+            self._plot = self._create_plot(pre_render=False)
+        elif kind not in _NO_PLOT_KINDS and not is_capturing():
             self._plot = self._open_plot()
 
     def _open_plot(self) -> Plot:
@@ -580,6 +590,63 @@ class FigureCanvasPositron(FigureCanvasAgg):
     def _hash_buffer_rgba(self) -> str:
         """Hash the canvas contents for change detection."""
         return hashlib.sha1(self.buffer_rgba()).hexdigest()
+
+
+def pyplot_record(figure: Figure) -> dict[str, Any]:
+    """How pyplot and this module track a figure, for `restore_plot`."""
+    from matplotlib._pylab_helpers import Gcf
+
+    manager = figure.canvas.manager
+    if manager is not None and manager is Gcf.get_active():
+        state = "active"
+    elif manager in Gcf.get_all_fig_managers():
+        state = "open"
+    elif manager in _detached_managers:
+        state = "detached"
+    else:
+        state = "closed"
+    return {"state": state, "source_uri": _last_source_uri}
+
+
+def _reconnect_stale_callbacks(figure: Figure) -> None:
+    """
+    Make changes to an unpickled figure's artists mark the figure as stale again.
+
+    matplotlib does not pickle the callbacks, and without them never redraws the figure.
+    """
+
+    def on_stale(artist: Artist, value: bool) -> None:  # noqa: FBT001
+        if artist.axes is None or artist.axes is artist:
+            figure.stale = value
+        else:
+            artist.axes.stale = value
+
+    for artist in figure.findobj():
+        if artist is not figure:
+            artist.stale_callback = on_stale
+
+
+def restore_plot(figure: Figure, record: dict[str, Any]) -> None:
+    """Reopen the plot of a figure from a suspended session."""
+    global _last_source_uri
+    from matplotlib._pylab_helpers import Gcf
+
+    _reconnect_stale_callbacks(figure)
+    canvas = FigureCanvasPositron(figure)
+    canvas.intrinsic_size = tuple(record["intrinsic_size"])
+    manager = FigureManagerPositron(
+        canvas, record["figure_num"], PlotMetadata(**record["metadata"])
+    )
+
+    state = record["pyplot"]["state"]
+    if state in ("active", "open"):
+        active = Gcf.get_active()
+        Gcf._set_new_active_manager(manager)  # noqa: SLF001
+        if state == "open" and active is not None:
+            Gcf.set_active(active)
+    elif state == "detached":
+        _detached_managers.add(manager)
+    _last_source_uri = record["pyplot"]["source_uri"]
 
 
 # The original and installed `plt.gca`, so `uninstall` can undo our changes.

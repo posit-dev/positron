@@ -322,18 +322,122 @@ slow.payload = bytes(20_000_000)
     assert states == ["loading", "loaded"]
 
 
-def test_restored_figure_opens_no_plot(kernels: list[Kernel], tmp_path: Path) -> None:
+def _plot_opens(k: Kernel) -> list[dict[str, Any]]:
+    opens = [m["content"] for m in k.seen("comm_open")]
+    return [c for c in opens if c["target_name"] == "positron.plot"]
+
+
+def _plot_request(k: Kernel, comm_id: str, method: str, **params: Any) -> Any:
+    """The result of a request to a plot comm."""
+    data = {"jsonrpc": "2.0", "id": method, "method": method, "params": params}
+    msg = k.kc.session.msg("comm_msg", {"comm_id": comm_id, "data": data})
+    k.kc.shell_channel.send(msg)
+    return k.wait_for("comm_msg", msg["header"]["msg_id"])["content"]["data"]["result"]
+
+
+def _render(k: Kernel, comm_id: str) -> str:
+    size = {"width": 300, "height": 200, "unit": "pixels"}
+    return _plot_request(k, comm_id, "render", size=size, pixel_ratio=1, format="png")["data"]
+
+
+def _suspend_and_restore(
+    kernels: list[Kernel], tmp_path: Path, code: str
+) -> tuple[Kernel, Kernel, dict[str, Any]]:
     path = tmp_path / "kernel-1"
     path.mkdir()
     k1 = _start(kernels, tmp_path)
-    code = "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nax.plot([1, 2])\nplt.show()"
     assert k1.execute(code)["status"] == "ok"
-    assert k1.seen("comm_open"), "the original figure should open a plot"
-    assert _suspend(k1, path)["status"] == "ok"
-
+    result = _suspend(k1, path)
     k2 = _start(kernels, tmp_path)
     _, prepared = k2.control("restore_request", action="prepare", path=str(path))
     assert prepared["status"] == "ok"
-    assert k2.evaluate("[plt.get_fignums(), fig.axes[0] is ax]") == [[], True]
-    plots = [m for m in k2.seen("comm_open") if m["content"]["target_name"] == "positron.plot"]
-    assert plots == []
+    return k1, k2, result
+
+
+def test_plots_are_restored(kernels: list[Kernel], tmp_path: Path) -> None:
+    code = """import matplotlib.pyplot as plt
+plt.plot([1, 3, 2])
+plt.figure()
+plt.plot([3, 1])
+plt.figure(1)
+plt.show()"""
+    k1, k2, _ = _suspend_and_restore(kernels, tmp_path, code)
+    before, after = _plot_opens(k1), _plot_opens(k2)
+    assert [p["data"]["name"] for p in after] == ["matplotlib 1", "matplotlib 2"]
+    for old, new in zip(before, after, strict=True):
+        assert _render(k2, new["comm_id"]) == _render(k1, old["comm_id"])
+        for method in ("get_metadata", "get_intrinsic_size"):
+            assert _plot_request(k2, new["comm_id"], method) == _plot_request(
+                k1, old["comm_id"], method
+            )
+
+    # Drawing continues on the figure that was active, and updates its plot.
+    k2.iopub.clear()
+    assert k2.execute("plt.title('More')")["status"] == "ok"
+    updates = [
+        m["content"]["comm_id"]
+        for m in k2.seen("comm_msg")
+        if m["content"]["data"].get("method") == "update"
+    ]
+    assert updates == [after[0]["comm_id"]]
+    assert _plot_opens(k2) == []
+
+
+def test_restored_plot_is_its_variable(kernels: list[Kernel], tmp_path: Path) -> None:
+    code = """import matplotlib.pyplot as plt
+offset = 1
+fig, ax = plt.subplots()
+line, = ax.plot([1, 2])
+ax.xaxis.set_major_formatter(lambda x, pos: str(x + offset))"""
+    _, k2, _ = _suspend_and_restore(kernels, tmp_path, code)
+    [plot] = _plot_opens(k2)
+    before = _render(k2, plot["comm_id"])
+    k2.seen("status")
+    assert k2.evaluate("[plt.gcf() is fig, ax.figure is fig, line.axes is ax]") == [True] * 3
+    assert k2.execute("line.set_ydata([2, 1])")["status"] == "ok"
+    assert _render(k2, plot["comm_id"]) != before
+    # Suspending again saves the restored plot.
+    path = tmp_path / "kernel-2"
+    path.mkdir()
+    assert _suspend(k2, path)["status"] == "ok"
+    assert len(json.loads((path / "manifest.json").read_bytes())["plots"]) == 1
+
+
+def test_detached_plot_stays_detached(kernels: list[Kernel], tmp_path: Path) -> None:
+    pytest.importorskip("seaborn")
+    code = (
+        "import seaborn as sns, matplotlib.pyplot as plt\nax = sns.scatterplot(x=[1, 2], y=[1, 2])"
+    )
+    _, k2, _ = _suspend_and_restore(kernels, tmp_path, code)
+    [plot] = _plot_opens(k2)
+    assert plot["data"]["kind"] == "seaborn"
+    _render(k2, plot["comm_id"])
+    k2.seen("status")
+    assert k2.evaluate("plt.get_fignums()") == []
+    k2.iopub.clear()
+    assert k2.execute("ax.set_title('More')")["status"] == "ok"
+    assert [m for m in k2.seen("comm_msg") if m["content"]["comm_id"] == plot["comm_id"]]
+
+
+def test_holoviews_plot_is_restored(kernels: list[Kernel], tmp_path: Path) -> None:
+    pytest.importorskip("holoviews")
+    code = "import holoviews as hv\nhv.extension('matplotlib')\nhv.Curve([1, 2, 3])"
+    k1, k2, _ = _suspend_and_restore(kernels, tmp_path, code)
+    [before], [after] = _plot_opens(k1), _plot_opens(k2)
+    assert after["data"]["name"] == "HoloViews 1"
+    assert _render(k2, after["comm_id"]) == _render(k1, before["comm_id"])
+
+
+def test_plot_that_cannot_be_saved_is_left_out(kernels: list[Kernel], tmp_path: Path) -> None:
+    code = """import threading, matplotlib.pyplot as plt
+x = 1
+plt.plot([1, 2])
+plt.gcf().lock = threading.Lock()
+plt.figure()
+plt.plot([2, 1])"""
+    _, k2, result = _suspend_and_restore(kernels, tmp_path, code)
+    assert result["status"] == "ok"
+    assert result["skipped"] == []
+    assert [p["data"]["name"] for p in _plot_opens(k2)] == ["matplotlib 2"]
+    k2.seen("status")
+    assert k2.evaluate("x") == 1

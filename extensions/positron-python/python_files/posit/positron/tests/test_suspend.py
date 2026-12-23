@@ -80,6 +80,7 @@ def _round_trip(tmp_path: Path, save_code: str, restore_code: str) -> str:
     ("setup", "fmt"),
     [
         ("x = [1, 'a', {'b': (2, 3.5)}, {4}, None]", "pickle"),
+        ("x = len", "pickle"),
         ("import numpy as np; x = np.arange(12, dtype='float32').reshape(3, 4)", "npy"),
         ("import numpy as np; x = np.array([1, 'a'], dtype=object)", "pickle"),
         (
@@ -906,3 +907,27 @@ def test_carried_failed_object_keeps_its_shared_objects(tmp_path: Path) -> None:
         assert names == sorted(["d1", *hidden]), names
         """,
     )
+
+
+def test_oldest_plots_are_left_out_to_fit(tmp_path: Path) -> None:
+    out = _round_trip(
+        tmp_path,
+        """
+        import numpy as np
+        from matplotlib.figure import Figure
+        run("x = 1")
+        plots = []
+        for i in range(4):
+            figure = Figure()
+            figure.add_subplot().imshow(np.random.rand(100, 100))
+            plots.append((figure, {"number": i}))
+        result = save(plots=plots, max_bytes=300_000)
+        assert result["status"] == "ok" and result["bytes"] <= 300_000
+        """,
+        """
+        r = restorer()
+        print([record["number"] for _, record in r.load_plots()])
+        assert r.load("x")
+        """,
+    )
+    assert out.strip() == "[2, 3]"

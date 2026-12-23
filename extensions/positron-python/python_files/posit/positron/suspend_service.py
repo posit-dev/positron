@@ -264,6 +264,7 @@ class SuspendService:
                 unserializable=content.get("unserializable", "skip"),
                 max_bytes=content.get("max_bytes"),
                 carried=carried,
+                plots=self.kernel.plots_service.suspended_plots(),
                 progress=progress,
                 cancelled=self._cancel.is_set,
             )
@@ -360,6 +361,8 @@ class SuspendService:
             return {"status": "error", "error": f"Cannot read {path}: {err}"}
         self._restore_parent = parent
         warnings = restorer.restore_process_state(self.kernel.shell)
+        # Before other objects, so a figure and the variables that use it are the same objects.
+        self.kernel.plots_service.restore_plots(restorer.load_plots())
         restorer.load_small(PREPARE_SECONDS, PREPARE_BYTES)
         self.restorer = restorer
         self._events_enabled = True

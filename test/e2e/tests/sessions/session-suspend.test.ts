@@ -28,23 +28,36 @@ async function suspend(app: Application) {
 async function expectSuspended(app: Application) {
 	const page = app.code.driver.currentPage;
 	await expect(page.locator(ACTIVE_CONSOLE_INSTANCE).locator('.runtime-suspend')).toContainText(/(is|was) suspended/, { timeout: 60000 });
-	await expect(page.getByText(/^This session is suspended\.$|suspended objects? \(/)).toBeVisible();
+	await expect(page.getByText(/^This session is suspended\.$|suspended objects? \(/).first()).toBeVisible();
 }
 
 /**
- * Suspends the foreground session and resumes it with the console's Resume button.
+ * Resumes the suspended foreground session with the console's Resume button.
  */
-async function suspendAndResume(app: Application) {
-	const page = app.code.driver.currentPage;
-	const activeConsole = page.locator(ACTIVE_CONSOLE_INSTANCE);
-	const suspendItem = activeConsole.locator('.runtime-suspend');
-
-	await suspend(app);
-
+async function resume(app: Application) {
 	await test.step('Resume', async () => {
-		await suspendItem.getByRole('button', { name: 'Resume' }).click();
-		await expect(activeConsole.getByText(/resumed\.$/)).toBeVisible({ timeout: 60000 });
+		const activeConsole = app.code.driver.currentPage.locator(ACTIVE_CONSOLE_INSTANCE);
+		await activeConsole.locator('.runtime-suspend').getByRole('button', { name: 'Resume' }).click();
+		await expect(activeConsole.getByText(/resumed\./)).toBeVisible({ timeout: 60000 });
 	});
+}
+
+/**
+ * Restarts the suspended foreground session from the menu beside the console's Resume button.
+ */
+async function restartSuspended(app: Application, sessionId: string) {
+	await test.step('Restart', async () => {
+		const page = app.code.driver.currentPage;
+		await page.getByRole('button', { name: 'More Session Actions' }).click();
+		await page.getByRole('menuitem', { name: /^Restart/ }).click();
+		await expect(page.locator(ACTIVE_CONSOLE_INSTANCE).getByText('restarted.')).toBeVisible({ timeout: 90000 });
+		await app.workbench.sessions.expectStatusToBe(sessionId, 'idle');
+	});
+}
+
+async function suspendAndResume(app: Application) {
+	await suspend(app);
+	await resume(app);
 }
 
 const INACTIVE_CONSOLE_SETTING = 'kernelSupervisor.suspend.inactiveConsoleSeconds';
@@ -84,6 +97,19 @@ test.describe('Sessions: Suspend', {
 		await console.waitForConsoleContents('1000000');
 	});
 
+	test('Python - Suspend and resume keeps plots', { tag: [tags.PYTHON, tags.PLOTS] }, async function ({ app, sessions }) {
+		const { console, plots } = app.workbench;
+		await sessions.start('python');
+		await console.executeCode('Python', 'import matplotlib.pyplot as plt; plt.plot([1, 3, 2]); plt.show()');
+		await plots.waitForCurrentPlot();
+
+		await suspend(app);
+		await plots.waitForNoPlots();
+		await resume(app);
+
+		await plots.waitForCurrentPlot();
+	});
+
 	test('R - Restart while suspended starts fresh', { tag: [tags.ARK] }, async function ({ app, sessions }) {
 		const { console, variables } = app.workbench;
 		const session = await sessions.start('r');
@@ -91,7 +117,7 @@ test.describe('Sessions: Suspend', {
 		await variables.expectVariableToBe('x', '42');
 
 		await suspend(app);
-		await sessions.restart(session.id);
+		await restartSuspended(app, session.id);
 
 		await variables.expectVariableToNotExist('x');
 		await console.executeCode('R', 'cat(exists("x"))');
@@ -105,7 +131,7 @@ test.describe('Sessions: Suspend', {
 		await variables.expectVariableToBe('x', '42');
 
 		await suspend(app);
-		await sessions.restart(session.id);
+		await restartSuspended(app, session.id);
 
 		await variables.expectVariableToNotExist('x');
 		await console.executeCode('Python', 'print("x" in globals())');
