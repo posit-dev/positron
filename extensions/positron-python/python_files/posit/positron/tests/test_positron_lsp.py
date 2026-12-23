@@ -53,6 +53,7 @@ from positron._vendor.lsprotocol.types import (
     TextDocumentPositionParams,
     WorkspaceClientCapabilities,
 )
+from positron._vendor.pygls.workspace.position_codec import ServerTextPosition
 from positron._vendor.pygls.workspace.text_document import TextDocument
 from positron.help_comm import ShowHelpTopicParams
 from positron.positron_lsp import (
@@ -375,7 +376,7 @@ class TestCompletions:
 
         params = CompletionParams(
             TextDocumentIdentifier(text_document.uri),
-            Position(line, character),
+            text_document.position_to_client_units(ServerTextPosition(line, character)),
         )
         completion_list = _handle_completion(server, params)
         return [] if completion_list is None else list(completion_list.items)
@@ -1327,6 +1328,240 @@ class TestCompletions:
         assert column_completions == [], (
             f"Expected no column completions, got {[c.label for c in column_completions]}"
         )
+
+    @pytest.mark.parametrize(
+        ("source", "character", "expected_labels"),
+        [
+            pytest.param('df.groupby("")', -2, {"alpha", "beta"}, id="column_argument"),
+            pytest.param('print("")', -2, set(), id="function_argument"),
+            pytest.param("print('d", None, set(), id="single_quotes"),
+            pytest.param('x = "d', None, set(), id="assignment"),
+            pytest.param('x = "df.al', None, set(), id="attribute_text"),
+            pytest.param(r'x = "\"d', None, set(), id="escaped_quote"),
+            pytest.param('x = """\nd', None, set(), id="triple_quoted"),
+            pytest.param('f"d', None, set(), id="fstring_text"),
+            pytest.param('f"{{d', None, set(), id="fstring_escaped_brace"),
+            pytest.param('f"{df} d', None, set(), id="fstring_after_field"),
+            pytest.param(
+                'print("\U0001f680"); df.groupby("")', -2, {"alpha", "beta"}, id="after_emoji"
+            ),
+            pytest.param('x = "df.groupby(', None, set(), id="call_text"),
+            pytest.param('x = """\ndf.groupby(', None, set(), id="triple_quoted_call_text"),
+            pytest.param('x = "a\\\r\nd', None, set(), id="crlf_continuation"),
+            pytest.param('f"{1:d', None, set(), id="format_spec"),
+            pytest.param('f"{1:{2}d', None, set(), id="format_spec_after_nested_field"),
+            pytest.param('f"{1:{2:03}d', None, set(), id="format_spec_after_nested_format_spec"),
+        ],
+    )
+    def test_no_names_in_string(
+        self, source: str, character: int | None, expected_labels: set[str], tmp_path: Path
+    ) -> None:
+        """Test that names, parameters, and magics aren't offered inside string literals."""
+        namespace = {"df": pd.DataFrame({"alpha": [], "beta": []})}
+        server = create_test_server(namespace, root_path=tmp_path)
+        assert server.shell is not None
+        cast("Mock", server.shell.magics_manager.lsmagic).return_value = {
+            "line": {"debug": None},
+            "cell": {"debug": None},
+        }
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        completions = self._completions(server, text_document, character)
+        assert {c.label for c in completions} == expected_labels
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            pytest.param('print("a", d', id="after_string"),
+            pytest.param('f"{d', id="fstring_field"),
+            pytest.param('f"{{{d', id="fstring_field_after_escaped_brace"),
+            pytest.param('rf"{d', id="raw_fstring_field"),
+            pytest.param(r'rf"\{d', id="fstring_field_after_backslash"),
+            pytest.param(r'rf"\{{{d', id="fstring_field_after_backslash_and_escaped_brace"),
+            pytest.param('x = rf"""\\{{"""\nd', id="after_backslash_and_escaped_brace"),
+            pytest.param('f"""\n{d', id="triple_quoted_fstring_field"),
+            pytest.param('x = """\n""" + d', id="after_triple_quoted"),
+            pytest.param('x = f"""{1:#x}"""\nd', id="after_format_spec_hash"),
+            pytest.param('x = "oops\nd', id="after_unterminated_line"),
+            pytest.param("# don't\nd", id="after_comment_apostrophe"),
+            pytest.param('x = "a\\\r\nb" + d', id="after_crlf_continuation"),
+            pytest.param('x = f"""\n{1:%b \'%y}\n"""\nd', id="after_format_spec_quote"),
+            pytest.param('print(f"{1:\'>10}", d', id="after_format_spec_quote_same_line"),
+            pytest.param('f"{1:{d', id="format_spec_nested_field"),
+            pytest.param('f"{1:{2:03}}" + d', id="after_nested_format_spec"),
+            pytest.param('f"{1:{2:03" + d', id="after_unclosed_nested_format_spec"),
+            pytest.param('f"{[1][0:d', id="fstring_slice"),
+            pytest.param('f"{(lambda: d', id="fstring_lambda"),
+            pytest.param('f"{ {1: d', id="fstring_dict"),
+            pytest.param('f"{x.shape[0]} rows of {d', id="fstring_field_after_period"),
+            pytest.param('print("Done.", d', id="after_period_in_string"),
+            pytest.param("x = 1.5 * d", id="after_float"),
+            pytest.param('f"""\n# {d', id="fstring_field_after_hash"),
+            pytest.param('f"""\n!{d', id="fstring_field_after_exclamation"),
+            pytest.param('f"""\n%{d', id="fstring_field_after_percent"),
+            pytest.param('f"""\nfrom {d', id="fstring_field_after_from"),
+            pytest.param("import os; d", id="after_import_statement"),
+            pytest.param("from os import (\n    path,\n)\nd", id="after_parenthesized_import"),
+        ],
+    )
+    def test_names_outside_string_content(self, source: str, tmp_path: Path) -> None:
+        """Test that names are still offered in code near strings and in f-string fields."""
+        server = create_test_server({"df": 1}, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        completions = self._completions(server, text_document)
+        assert "df" in {c.label for c in completions}
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            pytest.param('x = "abc"', id="assignment"),
+            pytest.param('open("")', id="empty_string"),
+            pytest.param('df.groupby("alpha"', id="column_argument"),
+            pytest.param('os.getenv("HOME"', id="environment_variable"),
+            pytest.param('f"{df}"', id="fstring"),
+        ],
+    )
+    def test_no_completions_after_closing_quote(self, source: str, tmp_path: Path) -> None:
+        """Test that typing a closing quote, which is a trigger character, offers nothing."""
+        (tmp_path / "data.csv").touch()
+        namespace = {"df": pd.DataFrame({"alpha": []}), "os": os}
+        server = create_test_server(namespace, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        character = source.rindex('"') + 1
+        assert self._completions(server, text_document, character) == []
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            pytest.param('"""', id="opening_triple_quote"),
+            pytest.param("'''", id="opening_triple_single_quote"),
+            pytest.param('"""Doc."', id="first_closing_quote"),
+            pytest.param('"""Doc.""', id="second_closing_quote"),
+            pytest.param('"""\ndon\'', id="apostrophe_in_docstring"),
+            pytest.param("x = \"don'", id="apostrophe_in_string"),
+            pytest.param(r'x = "She said \"', id="escaped_quote_in_string"),
+        ],
+    )
+    def test_no_paths_after_quote_in_string(self, source: str, tmp_path: Path) -> None:
+        """Test that typing a quote that doesn't open a single-line string doesn't offer paths."""
+        (tmp_path / "data.csv").touch()
+        server = create_test_server(root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            pytest.param("x = \"d['", id="dict_key"),
+            pytest.param("x = \"df['al", id="column"),
+            pytest.param("x = \"df[['", id="double_bracket_column"),
+            pytest.param("x = \"df.groupby('", id="column_argument"),
+            pytest.param("x = \"os.getenv('", id="environment_variable"),
+            pytest.param('"""\ndf["', id="column_in_docstring"),
+            pytest.param('"""\ndf.groupby("', id="column_argument_in_docstring"),
+            pytest.param("f\"{1} df['", id="column_in_fstring_text"),
+        ],
+    )
+    def test_no_keys_or_columns_in_string_text(self, source: str, tmp_path: Path) -> None:
+        """Test that a string's text isn't completed like code, even if it looks like code."""
+        namespace = {"d": {"key": 1}, "df": pd.DataFrame({"alpha": []}), "os": os}
+        server = create_test_server(namespace, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
+
+    @pytest.mark.parametrize(
+        ("source", "expected_label"),
+        [
+            pytest.param("f\"{d['", "key'", id="dict_key"),
+            pytest.param("f\"{df['", "alpha'", id="column"),
+            pytest.param("f\"{df.groupby('", "alpha", id="column_argument"),
+            pytest.param('f"""\n# {df[\'', "alpha'", id="column_after_hash"),
+        ],
+    )
+    def test_keys_and_columns_in_fstring_field(self, source: str, expected_label: str) -> None:
+        """Test that a string in an f-string field is still completed as part of the code there."""
+        namespace = {"d": {"key": 1}, "df": pd.DataFrame({"alpha": []})}
+        server = create_test_server(namespace)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert [c.label for c in self._completions(server, text_document)] == [expected_label]
+
+    def test_no_magics_in_fstring_field(self) -> None:
+        """Test that magics aren't offered in an f-string field that starts a line."""
+        server = create_test_server({"df": 1})
+        assert server.shell is not None
+        cast("Mock", server.shell.magics_manager.lsmagic).return_value = {
+            "line": {"debug": None},
+            "cell": {"debug": None},
+        }
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, 'f"""\n{d')
+        assert [c.label for c in self._completions(server, text_document)] == ["df"]
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "from os.path import d",
+            "from os import d",
+            "from os import path, d",
+            "import d",
+            "from os import (\n    d",
+            "from os import (\n    path,\n    d",
+            "from os import (\n    # Paths (all)\n    path,  # noqa: F401\n    d",
+        ],
+    )
+    def test_no_names_in_import(self, source: str) -> None:
+        """Test that names from the session aren't offered in import statements."""
+        server = create_test_server({"df": 1})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
+
+    @pytest.mark.parametrize("source", ['x = "d[', 'x = "d[1', '"""\nd[1'])
+    def test_no_integer_keys_in_string(self, source: str, tmp_path: Path) -> None:
+        """Test that integer keys aren't offered in string text."""
+        server = create_test_server({"d": {1: "a", 2: "b"}}, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
+
+    def test_integer_keys_in_fstring_field(self) -> None:
+        """Test that integer keys are still offered in f-string fields."""
+        server = create_test_server({"d": {1: "a", 2: "b"}})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, 'f"{d[')
+        assert {c.label for c in self._completions(server, text_document)} == {"1", "2"}
+
+    def test_no_paths_after_string(self, tmp_path: Path) -> None:
+        """Test that file paths aren't offered in code after a string."""
+        (tmp_path / "data.csv").touch()
+        server = create_test_server({"df": 1}, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, 'x = "a"d')
+        assert {c.label for c in self._completions(server, text_document)} == {"df"}
+
+    @pytest.mark.parametrize(
+        "source", ["# d", 'f"""\n{(\n# d', '# say "', "!d", '!ls "', '# f"{d', 'x = """\n"""\n# d']
+    )
+    def test_no_completions_in_comment_or_shell_command(self, source: str, tmp_path: Path) -> None:
+        """Test that nothing is offered in comments and shell commands, even after a quote."""
+        (tmp_path / "data.csv").touch()
+        server = create_test_server({"df": 1}, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
+
+    @pytest.mark.parametrize("source", ["df.head().d", "df['a'].d", "df. d"])
+    def test_no_names_after_attribute_dot(self, source: str) -> None:
+        """Test that names aren't offered as attributes of an expression we can't resolve."""
+        server = create_test_server({"df": pd.DataFrame({"a": []})})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
+
+    def test_no_parameters_after_attribute_dot(self) -> None:
+        """Test that a call's parameters aren't offered as attributes of an argument."""
+        server = create_test_server({"func": lambda arg: arg, "obj": _ObjectWithProperty()})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, "func(obj.")
+        assert [c.label for c in self._completions(server, text_document)] == ["prop"]
+
+    def test_names_in_fstring_field_after_emoji(self) -> None:
+        """Test that an emoji, which the client counts as two characters, doesn't shift the cursor."""
+        server = create_test_server({"df": 1})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, 'f"\U0001f680 {d}"')
+        completions = self._completions(server, text_document, -2)
+        assert {c.label for c in completions} == {"df"}
 
     @pytest.mark.parametrize(
         ("source", "label", "expected_insert_text"),

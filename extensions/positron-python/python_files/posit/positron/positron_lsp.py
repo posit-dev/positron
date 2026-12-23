@@ -136,6 +136,15 @@ _RE_STRING_LITERAL = re.compile(r'(["\'])([^"\']*)?$')
 
 Groups: (1) quote char, (2) optional string content"""
 
+_RE_STRING_SCAN = re.compile(r"\\(?:\r\n|[^{}])|[\"'#()\[\]{}:\n]")
+"""Characters that can change whether the text after them is code or string content
+
+A backslash escapes the next character or CRLF line ending, except for braces: `rf"\\{x}"` has a
+replacement field."""
+
+_RE_FORMAT_STRING_PREFIX = re.compile(r"(?<!\w)(?:[ft]r?|r[ft])$", re.IGNORECASE)
+"""Prefix before the opening quote of an f-string or t-string"""
+
 _RE_KWARG_TRAILING = re.compile(r"(\w+)\s*=\s*$")
 """Keyword argument `name=` at end with no value started
 
@@ -156,6 +165,9 @@ _RE_ATTRIBUTE_ACCESS = re.compile(r".*?(\w[\w\.]*)\.(\w*)$")
 
 Groups: (1) base expression, (2) attribute prefix"""
 
+_RE_ATTRIBUTE_POSITION = re.compile(r"\.\s*\w*$")
+"""Cursor where only an attribute name can go, even if we can't resolve what it's on: `f().attr`"""
+
 _RE_TRAILING_TOKEN = re.compile(r"\s*([^\s]*)$")
 """Trailing non-whitespace token (last word including special chars)
 
@@ -168,6 +180,14 @@ Group: (1) percent characters"""
 
 _RE_NO_CALL_PARENS_CONTEXT = re.compile(r"^\s*(?:import\s|from\s|(?:async\s+)?def\s|class\s)")
 """Lines where Pyrefly does not add call parens: imports and def/class names"""
+
+_RE_IMPORT_STATEMENT = re.compile(r"^\s*(?:from|import)\s[^;]*$")
+"""Cursor in an import statement, where names from the session aren't useful"""
+
+_RE_PARENTHESIZED_IMPORT = re.compile(
+    r"^[ \t]*from\s[^\n(]*\simport\s*\((?:[\w\s,]|#.*\n)*\Z", re.MULTILINE
+)
+"""Source that ends in the parentheses of an import, which can span lines: `from x import (a, b`"""
 
 _RE_ASSIGNMENT_AFTER = re.compile(r"^\s*(?:[-+*/%&|^@:]|//|\*\*|<<|>>)?=(?!=)")
 """Text after a name that makes it an assignment target or keyword argument name: `= 1`, `+= 1`, `:= 1`"""
@@ -862,20 +882,41 @@ def _handle_completion(
     """Handle completion requests."""
     document, line = _get_document_line(server, params)
     trimmed_line = line.lstrip()
+    source_before_line = "".join(document.lines[: params.position.line])
 
     # Don't complete comments or shell commands
-    if trimmed_line.startswith((_COMMENT_PREFIX, _SHELL_PREFIX)):
+    # A line in a multi-line string can start with the same characters, but it's neither of those
+    if trimmed_line.startswith((_COMMENT_PREFIX, _SHELL_PREFIX)) and not _is_in_string_content(
+        _open_contexts(source_before_line)
+    ):
         return None
 
     items: list[types.CompletionItem] = []
     server._magic_completions.clear()  # noqa: SLF001
 
     # Get text before cursor for context
-    text_before_cursor = line[: params.position.character]
-    text_after_cursor = line[params.position.character :]
+    # The client counts some characters, like emoji, as more than one unit
+    character = document.position_from_client_units(params.position).character
+    text_before_cursor = line[:character]
+    text_after_cursor = line[character:]
+
+    # Scan from the start of the document, since a string may have opened on an earlier line
+    source_before_cursor = source_before_line + text_before_cursor
+    open_contexts = _open_contexts(source_before_cursor)
+    in_string_content = _is_in_string_content(open_contexts)
+
+    # The string completions below assume that the last quote on the line opened the string
+    if in_string_content and not _is_last_quote_opening(open_contexts, source_before_cursor):
+        return None
+
+    # Nothing can go right after a closing quote, but typing one triggers completions
+    if not in_string_content and text_before_cursor.endswith(("'", '"')):
+        return None
+
+    in_attribute_position = _RE_ATTRIBUTE_POSITION.search(text_before_cursor) is not None
 
     # Check for parameter completion first (e.g., inside a function call like "f(")
-    if "(" in text_before_cursor:
+    if "(" in text_before_cursor and not in_string_content and not in_attribute_position:
         param_items, inside_function_call = _get_parameter_completions(server, text_before_cursor)
         if param_items:
             items.extend(param_items)
@@ -907,7 +948,7 @@ def _handle_completion(
 
     # Check for integer key access pattern (e.g., x[ or x[12)
     int_key_match = _RE_INT_KEY_ACCESS.search(text_before_cursor)
-    if int_key_match and not dict_key_match:
+    if int_key_match and not dict_key_match and not in_string_content:
         items.extend(
             _get_int_key_completions(
                 server,
@@ -916,33 +957,39 @@ def _handle_completion(
             )
         )
 
-    # Check for os.getenv() completions (e.g., os.getenv(" or os.getenv(key=")
-    getenv_items = _get_getenv_completions(
-        server, text_before_cursor, text_after_cursor, document=document
-    )
-    items.extend(getenv_items)
-
-    # Check for DataFrame column name completions in method calls
-    col_name_items = _get_column_name_completions(server, text_before_cursor, text_after_cursor)
-    items.extend(col_name_items)
-
-    # Check for path completions in bare string literals (not subscript access, not getenv, not columns)
-    subscript_match = dict_key_match or int_key_match
-    if not subscript_match and not getenv_items and not col_name_items:
-        path_items = _get_path_completions(
-            server, text_before_cursor, text_after_cursor, params.position
+    if in_string_content:
+        # Check for os.getenv() completions (e.g., os.getenv(" or os.getenv(key=")
+        getenv_items = _get_getenv_completions(
+            server, text_before_cursor, text_after_cursor, document=document
         )
-        if path_items:
-            _set_completion_priority(path_items)
-            return types.CompletionList(is_incomplete=False, items=path_items)
+        items.extend(getenv_items)
 
-    if not subscript_match:
-        if "." in text_before_cursor and "(" not in text_before_cursor.split(".")[-1]:
-            # Attribute completion (only if not inside a function call)
+        # Check for DataFrame column name completions in method calls
+        col_name_items = _get_column_name_completions(server, text_before_cursor, text_after_cursor)
+        items.extend(col_name_items)
+
+        # Check for path completions in bare string literals (not subscript access, not getenv, not columns)
+        if not dict_key_match and not getenv_items and not col_name_items:
+            path_items = _get_path_completions(
+                server, text_before_cursor, text_after_cursor, params.position
+            )
+            if path_items:
+                _set_completion_priority(path_items)
+                return types.CompletionList(is_incomplete=False, items=path_items)
+    elif not dict_key_match and not int_key_match:
+        if in_attribute_position:
             items.extend(_get_attribute_completions(server, text_before_cursor))
-        elif trimmed_line.startswith((_LINE_MAGIC_PREFIX, _CELL_MAGIC_PREFIX)):
+        elif not open_contexts and trimmed_line.startswith(
+            (_LINE_MAGIC_PREFIX, _CELL_MAGIC_PREFIX)
+        ):
             # Magic command completion only
             pass  # Will add magics below
+        elif not open_contexts and (
+            _RE_IMPORT_STATEMENT.search(text_before_cursor)
+            or _RE_PARENTHESIZED_IMPORT.search(source_before_cursor)
+        ):
+            # Only modules and their members are useful here, and static analysis offers those
+            pass
         else:
             # Namespace completions - always include these so users can use positional arguments
             # When inside a function call, don't filter by prefix to allow any namespace item
@@ -959,7 +1006,7 @@ def _handle_completion(
     is_completing_attribute = "." in trimmed_line
     has_whitespace = " " in trimmed_line
     has_string = '"' in trimmed_line or "'" in trimmed_line
-    if not (is_completing_attribute or has_whitespace or has_string):
+    if not (open_contexts or is_completing_attribute or has_whitespace or has_string):
         items.extend(_get_magic_completions(server, text_before_cursor))
 
     if items:
@@ -1631,18 +1678,147 @@ def _count_arg_commas(args_text: str) -> int:
     return count
 
 
+class _OpenString(NamedTuple):
+    """String literal that is still open at some point in the source."""
+
+    quote: str  # full opening quote, e.g. `'` or `'''`
+    is_format: bool  # f-string or t-string, which can hold code in braces
+    start: int  # position of the string's first character, after the opening quote
+
+
+class _Nesting(enum.Enum):
+    """Part of an f-string replacement field that is still open at some point in the source."""
+
+    FIELD = enum.auto()  # expression in a replacement field, e.g. after `f"{`
+    FORMAT_SPEC = enum.auto()  # text after the field's colon, e.g. after `f"{x:`
+    BRACE = enum.auto()  # `{` inside the expression, e.g. a dict
+    BRACKET = enum.auto()  # `(` or `[` inside the expression
+
+
+_OpenContext = _OpenString | _Nesting
+
+
+def _scan_string_char(text: str, pos: int, string: _OpenString, stack: list[_OpenContext]) -> int:
+    """Handle a delimiter at `pos` in string content. Returns the next position to scan."""
+    if text.startswith(string.quote, pos):
+        stack.pop()
+        return pos + len(string.quote)
+    if string.is_format and text[pos] == "{":
+        if text.startswith("{{", pos):
+            return pos + 2
+        stack.append(_Nesting.FIELD)
+    return pos + 1
+
+
+def _scan_format_spec_char(text: str, pos: int, stack: list[_OpenContext]) -> int:
+    """Handle a delimiter at `pos` in a format spec. Returns the next position to scan."""
+    # Format specs can be nested, like `f"{x:{width:03}}"`, so the string can be further down
+    for i in range(len(stack) - 1, -1, -1):
+        context = stack[i]
+        if isinstance(context, _OpenString):
+            if text.startswith(context.quote, pos):
+                del stack[i:]
+                return pos + len(context.quote)
+            break
+    if text[pos] == "{":
+        stack.append(_Nesting.FIELD)
+    elif text[pos] == "}":
+        stack.pop()
+    return pos + 1
+
+
+def _scan_code_char(text: str, pos: int, stack: list[_OpenContext]) -> int:
+    """Handle a delimiter at `pos` in code. Returns the next position to scan."""
+    char = text[pos]
+    if char in "\"'":
+        quote = char * 3 if text.startswith(char * 3, pos) else char
+        # A prefix has at most two characters, plus one to check that it isn't part of a longer name
+        is_format = _RE_FORMAT_STRING_PREFIX.search(text[max(0, pos - 3) : pos]) is not None
+        start = pos + len(quote)
+        stack.append(_OpenString(quote, is_format, start))
+        return start
+    if stack:
+        _update_field_nesting(char, stack)
+    elif char == "#":
+        line_end = text.find("\n", pos)
+        return len(text) if line_end < 0 else line_end
+    return pos + 1
+
+
+def _update_field_nesting(char: str, stack: list[_OpenContext]) -> None:
+    """Update the stack for a bracket or colon in a replacement field's expression."""
+    if char == "{":
+        stack.append(_Nesting.BRACE)
+    elif char in "([":
+        stack.append(_Nesting.BRACKET)
+    elif char in ")]" and stack[-1] is _Nesting.BRACKET:
+        stack.pop()
+    elif char == "}":
+        # Also drop unclosed brackets, like in `f"{f(}"`
+        while stack.pop() is _Nesting.BRACKET:
+            pass
+    elif char == ":" and stack[-1] is _Nesting.FIELD:
+        stack[-1] = _Nesting.FORMAT_SPEC
+
+
+def _close_single_line_strings(stack: list[_OpenContext]) -> None:
+    """Drop unterminated single-line strings at a newline, so they don't affect later lines.
+
+    This also drops f-strings with a line break in a replacement field, which Python 3.12+ allows,
+    since they look the same as a half-typed f-string.
+    """
+    for i, context in enumerate(stack):
+        if isinstance(context, _OpenString) and len(context.quote) == 1:
+            del stack[i:]
+            return
+
+
+def _open_contexts(text: str) -> list[_OpenContext]:
+    """Return the strings, and nesting in their replacement fields, still open at the end of `text`.
+
+    They're ordered outermost first. The stack is empty in code that isn't in an f-string.
+    """
+    stack: list[_OpenContext] = []
+    pos = 0
+    while match := _RE_STRING_SCAN.search(text, pos):
+        pos = match.start()
+        context = stack[-1] if stack else None
+        if text[pos] == "\\":
+            pos = match.end()
+        elif text[pos] == "\n":
+            _close_single_line_strings(stack)
+            pos += 1
+        elif isinstance(context, _OpenString):
+            pos = _scan_string_char(text, pos, context, stack)
+        elif context is _Nesting.FORMAT_SPEC:
+            pos = _scan_format_spec_char(text, pos, stack)
+        else:
+            pos = _scan_code_char(text, pos, stack)
+    return stack
+
+
 def _is_inside_string(text: str) -> bool:
-    """Check if cursor is inside an unclosed string literal."""
-    in_string = False
-    string_char = ""
-    for c in text:
-        if in_string:
-            if c == string_char:
-                in_string = False
-        elif c in "\"'":
-            in_string = True
-            string_char = c
-    return in_string
+    """Check if cursor is anywhere inside an unclosed string literal."""
+    return bool(_open_contexts(text))
+
+
+def _is_in_string_content(contexts: list[_OpenContext]) -> bool:
+    """Check if cursor is in the text of a string literal, not in an f-string expression."""
+    if not contexts:
+        return False
+    return isinstance(contexts[-1], _OpenString) or contexts[-1] is _Nesting.FORMAT_SPEC
+
+
+def _is_last_quote_opening(contexts: list[_OpenContext], source: str) -> bool:
+    """Check if the last quote in `source` is the one that opened the string the cursor is in.
+
+    That excludes triple-quoted strings, like docstrings, and text after another quote, like in
+    `"don't`, `"say \\"`, or `"df['`.
+    """
+    context = contexts[-1]
+    if not isinstance(context, _OpenString) or len(context.quote) > 1:
+        return False
+    return not any(quote in source[context.start :] for quote in "\"'")
 
 
 def _is_series_like(obj: Any) -> bool:
