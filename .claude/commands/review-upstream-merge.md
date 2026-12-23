@@ -102,7 +102,7 @@ The repository installs with pnpm since upstream 1.146: there are three install 
 1. Take the upstream copy: `git checkout --theirs -- <dir>/pnpm-lock.yaml`.
 2. Add back the PWB dependencies: run `pnpm install --lockfile-only` in `<dir>`. pnpm takes only releases that meet `minimumReleaseAge` in `pnpm-workspace.yaml`.
 
-Do not run `scripts/pwb-dependency-audit.sh --fix` in Positron. It updates packages in every workspace project, so it moves upstream dependencies past the versions that upstream chose. After the merge, `node scripts/dependency-audit.mts --fix` applies the advisory fixes that change only Positron's own projects.
+After the merge, run `node scripts/dependency-audit.mts --fix` to apply the advisory fixes that change only Positron's own projects. Upstream dependencies keep the versions that upstream chose.
 
 #### Pinned `@vscode/markdown-editor`
 
