@@ -181,6 +181,9 @@ Group: (1) percent characters"""
 _RE_NO_CALL_PARENS_CONTEXT = re.compile(r"^\s*(?:import\s|from\s|(?:async\s+)?def\s|class\s)")
 """Lines where Pyrefly does not add call parens: imports and def/class names"""
 
+_RE_IMPORT_STATEMENT = re.compile(r"^\s*(?:from|import)\s[^;]*$")
+"""Cursor in an import statement, where names from the session aren't useful"""
+
 _RE_ASSIGNMENT_AFTER = re.compile(r"^\s*(?:[-+*/%&|^@:]|//|\*\*|<<|>>)?=(?!=)")
 """Text after a name that makes it an assignment target or keyword argument name: `= 1`, `+= 1`, `:= 1`"""
 
@@ -874,9 +877,13 @@ def _handle_completion(
     """Handle completion requests."""
     document, line = _get_document_line(server, params)
     trimmed_line = line.lstrip()
+    source_before_line = "".join(document.lines[: params.position.line])
 
     # Don't complete comments or shell commands
-    if trimmed_line.startswith((_COMMENT_PREFIX, _SHELL_PREFIX)):
+    # A line in a multi-line string can start with the same characters, but it's neither of those
+    if trimmed_line.startswith((_COMMENT_PREFIX, _SHELL_PREFIX)) and not _open_contexts(
+        source_before_line
+    ):
         return None
 
     items: list[types.CompletionItem] = []
@@ -889,9 +896,13 @@ def _handle_completion(
     text_after_cursor = line[character:]
 
     # Scan from the start of the document, since a string may have opened on an earlier line
-    source_before_cursor = "".join(document.lines[: params.position.line]) + text_before_cursor
+    source_before_cursor = source_before_line + text_before_cursor
     open_contexts = _open_contexts(source_before_cursor)
     in_string_content = _is_in_string_content(open_contexts)
+
+    # The string completions below assume that the last quote on the line opened the string
+    if in_string_content and not _is_last_quote_opening(open_contexts, source_before_cursor):
+        return None
 
     # Nothing can go right after a closing quote, but typing one triggers completions
     if not in_string_content and text_before_cursor.endswith(("'", '"')):
@@ -953,12 +964,7 @@ def _handle_completion(
         items.extend(col_name_items)
 
         # Check for path completions in bare string literals (not subscript access, not getenv, not columns)
-        if (
-            _is_in_path_string(open_contexts, text_before_cursor)
-            and not dict_key_match
-            and not getenv_items
-            and not col_name_items
-        ):
+        if not dict_key_match and not getenv_items and not col_name_items:
             path_items = _get_path_completions(
                 server, text_before_cursor, text_after_cursor, params.position
             )
@@ -968,9 +974,14 @@ def _handle_completion(
     elif not dict_key_match and not int_key_match:
         if in_attribute_position:
             items.extend(_get_attribute_completions(server, text_before_cursor))
-        elif trimmed_line.startswith((_LINE_MAGIC_PREFIX, _CELL_MAGIC_PREFIX)):
+        elif not open_contexts and trimmed_line.startswith(
+            (_LINE_MAGIC_PREFIX, _CELL_MAGIC_PREFIX)
+        ):
             # Magic command completion only
             pass  # Will add magics below
+        elif not open_contexts and _RE_IMPORT_STATEMENT.search(text_before_cursor):
+            # Only modules and their members are useful here, and static analysis offers those
+            pass
         else:
             # Namespace completions - always include these so users can use positional arguments
             # When inside a function call, don't filter by prefix to allow any namespace item
@@ -987,7 +998,7 @@ def _handle_completion(
     is_completing_attribute = "." in trimmed_line
     has_whitespace = " " in trimmed_line
     has_string = '"' in trimmed_line or "'" in trimmed_line
-    if not (in_string_content or is_completing_attribute or has_whitespace or has_string):
+    if not (open_contexts or is_completing_attribute or has_whitespace or has_string):
         items.extend(_get_magic_completions(server, text_before_cursor))
 
     if items:
@@ -1664,6 +1675,7 @@ class _OpenString(NamedTuple):
 
     quote: str  # full opening quote, e.g. `'` or `'''`
     is_format: bool  # f-string or t-string, which can hold code in braces
+    start: int  # position of the string's first character, after the opening quote
 
 
 class _Nesting(enum.Enum):
@@ -1714,8 +1726,9 @@ def _scan_code_char(text: str, pos: int, stack: list[_OpenContext]) -> int:
         quote = char * 3 if text.startswith(char * 3, pos) else char
         # A prefix has at most two characters, plus one to check that it isn't part of a longer name
         is_format = _RE_FORMAT_STRING_PREFIX.search(text[max(0, pos - 3) : pos]) is not None
-        stack.append(_OpenString(quote, is_format))
-        return pos + len(quote)
+        start = pos + len(quote)
+        stack.append(_OpenString(quote, is_format, start))
+        return start
     if stack:
         _update_field_nesting(char, stack)
     elif char == "#":
@@ -1741,7 +1754,11 @@ def _update_field_nesting(char: str, stack: list[_OpenContext]) -> None:
 
 
 def _close_single_line_strings(stack: list[_OpenContext]) -> None:
-    """Drop unterminated single-line strings at a newline, so they don't affect later lines."""
+    """Drop unterminated single-line strings at a newline, so they don't affect later lines.
+
+    This also drops f-strings with a line break in a replacement field, which Python 3.12+ allows,
+    since they look the same as a half-typed f-string.
+    """
     for i, context in enumerate(stack):
         if isinstance(context, _OpenString) and len(context.quote) == 1:
             del stack[i:]
@@ -1784,17 +1801,16 @@ def _is_in_string_content(contexts: list[_OpenContext]) -> bool:
     return isinstance(contexts[-1], _OpenString) or contexts[-1] is _Nesting.FORMAT_SPEC
 
 
-def _is_in_path_string(contexts: list[_OpenContext], text_before_cursor: str) -> bool:
-    """Check if cursor is in a string that could hold a path.
+def _is_last_quote_opening(contexts: list[_OpenContext], source: str) -> bool:
+    """Check if the last quote in `source` is the one that opened the string the cursor is in.
 
-    The last quote on the line must be the one that opened the string. That excludes triple-quoted
-    strings, like docstrings, and text after another quote character, like in `"don't`.
+    That excludes triple-quoted strings, like docstrings, and text after another quote, like in
+    `"don't`, `"say \\"`, or `"df['`.
     """
-    sc = _parse_string_context(text_before_cursor)
-    if sc is None or not contexts:
-        return False
     context = contexts[-1]
-    return isinstance(context, _OpenString) and context.quote == sc.quote_char
+    if not isinstance(context, _OpenString) or len(context.quote) > 1:
+        return False
+    return not any(quote in source[context.start :] for quote in "\"'")
 
 
 def _is_series_like(obj: Any) -> bool:

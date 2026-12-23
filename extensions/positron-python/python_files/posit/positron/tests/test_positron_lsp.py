@@ -1395,6 +1395,11 @@ class TestCompletions:
             pytest.param('f"{x.shape[0]} rows of {d', id="fstring_field_after_period"),
             pytest.param('print("Done.", d', id="after_period_in_string"),
             pytest.param("x = 1.5 * d", id="after_float"),
+            pytest.param('f"""\n# {d', id="fstring_field_after_hash"),
+            pytest.param('f"""\n!{d', id="fstring_field_after_exclamation"),
+            pytest.param('f"""\n%{d', id="fstring_field_after_percent"),
+            pytest.param('f"""\nfrom {d', id="fstring_field_after_from"),
+            pytest.param("import os; d", id="after_import_statement"),
         ],
     )
     def test_names_outside_string_content(self, source: str, tmp_path: Path) -> None:
@@ -1432,12 +1437,70 @@ class TestCompletions:
             pytest.param('"""Doc.""', id="second_closing_quote"),
             pytest.param('"""\ndon\'', id="apostrophe_in_docstring"),
             pytest.param("x = \"don'", id="apostrophe_in_string"),
+            pytest.param(r'x = "She said \"', id="escaped_quote_in_string"),
         ],
     )
     def test_no_paths_after_quote_in_string(self, source: str, tmp_path: Path) -> None:
         """Test that typing a quote that doesn't open a single-line string doesn't offer paths."""
         (tmp_path / "data.csv").touch()
         server = create_test_server(root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            pytest.param("x = \"d['", id="dict_key"),
+            pytest.param("x = \"df['al", id="column"),
+            pytest.param("x = \"df[['", id="double_bracket_column"),
+            pytest.param("x = \"df.groupby('", id="column_argument"),
+            pytest.param("x = \"os.getenv('", id="environment_variable"),
+            pytest.param('"""\ndf["', id="column_in_docstring"),
+            pytest.param('"""\ndf.groupby("', id="column_argument_in_docstring"),
+            pytest.param("f\"{1} df['", id="column_in_fstring_text"),
+        ],
+    )
+    def test_no_keys_or_columns_in_string_text(self, source: str, tmp_path: Path) -> None:
+        """Test that a string's text isn't completed like code, even if it looks like code."""
+        namespace = {"d": {"key": 1}, "df": pd.DataFrame({"alpha": []}), "os": os}
+        server = create_test_server(namespace, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
+
+    @pytest.mark.parametrize(
+        ("source", "expected_label"),
+        [
+            pytest.param("f\"{d['", "key'", id="dict_key"),
+            pytest.param("f\"{df['", "alpha'", id="column"),
+            pytest.param("f\"{df.groupby('", "alpha", id="column_argument"),
+            pytest.param('f"""\n# {df[\'', "alpha'", id="column_after_hash"),
+        ],
+    )
+    def test_keys_and_columns_in_fstring_field(self, source: str, expected_label: str) -> None:
+        """Test that a string in an f-string field is still completed as part of the code there."""
+        namespace = {"d": {"key": 1}, "df": pd.DataFrame({"alpha": []})}
+        server = create_test_server(namespace)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert [c.label for c in self._completions(server, text_document)] == [expected_label]
+
+    def test_no_magics_in_fstring_field(self) -> None:
+        """Test that magics aren't offered in an f-string field that starts a line."""
+        server = create_test_server({"df": 1})
+        assert server.shell is not None
+        cast("Mock", server.shell.magics_manager.lsmagic).return_value = {
+            "line": {"debug": None},
+            "cell": {"debug": None},
+        }
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, 'f"""\n{d')
+        assert [c.label for c in self._completions(server, text_document)] == ["df"]
+
+    @pytest.mark.parametrize(
+        "source",
+        ["from os.path import d", "from os import d", "from os import path, d", "import d"],
+    )
+    def test_no_names_in_import(self, source: str) -> None:
+        """Test that names from the session aren't offered in import statements."""
+        server = create_test_server({"df": 1})
         text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
         assert self._completions(server, text_document) == []
 
@@ -1460,6 +1523,16 @@ class TestCompletions:
         server = create_test_server({"df": 1}, root_path=tmp_path)
         text_document = create_text_document(server, TEST_DOCUMENT_URI, 'x = "a"d')
         assert {c.label for c in self._completions(server, text_document)} == {"df"}
+
+    @pytest.mark.parametrize(
+        "source", ["# d", '# say "', "!d", '!ls "', '# f"{d', 'x = """\n"""\n# d']
+    )
+    def test_no_completions_in_comment_or_shell_command(self, source: str, tmp_path: Path) -> None:
+        """Test that nothing is offered in comments and shell commands, even after a quote."""
+        (tmp_path / "data.csv").touch()
+        server = create_test_server({"df": 1}, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
 
     @pytest.mark.parametrize("source", ["df.head().d", "df['a'].d", "df. d"])
     def test_no_names_after_attribute_dot(self, source: str) -> None:
