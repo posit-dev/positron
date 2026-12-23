@@ -100,10 +100,10 @@ function readDemoted(workDir) {
 }
 
 /** The step that failed in this run attempt, or null when none did or the jobs can't be read. */
-export async function findFailedStep({ fetchImpl, token, repo, runId, attempt }) {
+export async function findFailedStep({ fetchImpl, token, repo, runId, attempt, annotations }) {
 	try {
 		const { jobs } = await gh(fetchImpl, token, `/repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`);
-		return failedStep(jobs);
+		return failedStep(jobs, annotations);
 	} catch (err) {
 		console.log(`[comment] could not read the run's jobs: ${err instanceof Error ? err.message : String(err)}`);
 		return null;
@@ -111,6 +111,16 @@ export async function findFailedStep({ fetchImpl, token, repo, runId, attempt })
 }
 
 const BUILDS_REPO = 'posit-dev/positron-builds';
+
+/** The builds jobs' check-run annotation messages, by job id; empty when unset or unreadable. */
+export function parseAnnotations(text) {
+	try {
+		const parsed = JSON.parse(text || '{}');
+		return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+	} catch {
+		return {};
+	}
+}
 
 /** The run the comment links to: the builds run when one was dispatched, else this one. */
 export function buildRunUrl(env) {
@@ -133,6 +143,7 @@ export async function findFailure(env, fetchImpl) {
 			repo: BUILDS_REPO,
 			runId: env.BUILDS_RUN_ID,
 			attempt: env.BUILDS_RUN_ATTEMPT || '1',
+			annotations: parseAnnotations(env.BUILDS_ANNOTATIONS),
 		});
 		if (builds) {
 			return { ...builds, repo: 'positron-builds' };

@@ -131,6 +131,10 @@ inputs:
     description: "Comment mode: token with actions: read on positron-builds, to name the step its run broke at"
     required: false
     default: ""
+  builds-annotations:
+    description: "Comment mode: JSON map of a broken builds job's id to its check-run annotation messages, to tell a lost runner from a real failure"
+    required: false
+    default: ""
   scan-url:
     description: "Comment mode: link to the scan result, when the run was blocked by it"
     required: false
@@ -257,6 +261,7 @@ runs:
         BUILDS_RUN_ID: ${{ inputs.builds-run-id }}
         BUILDS_RUN_ATTEMPT: ${{ inputs.builds-run-attempt }}
         BUILDS_TOKEN: ${{ inputs.builds-token }}
+        BUILDS_ANNOTATIONS: ${{ inputs.builds-annotations }}
         SCAN_URL: ${{ inputs.scan-url }}
         AUTO_RUN: ${{ inputs.auto-run }}
         # VERIFY is deliberately absent: it defaults on, a job-level env var still reaches it for
