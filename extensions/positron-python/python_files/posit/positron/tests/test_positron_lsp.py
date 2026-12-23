@@ -1504,6 +1504,7 @@ class TestCompletions:
             "import d",
             "from os import (\n    d",
             "from os import (\n    path,\n    d",
+            "from os import (\n    # Paths (all)\n    path,  # noqa: F401\n    d",
         ],
     )
     def test_no_names_in_import(self, source: str) -> None:

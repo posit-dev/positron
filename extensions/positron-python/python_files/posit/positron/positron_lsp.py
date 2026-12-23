@@ -184,7 +184,9 @@ _RE_NO_CALL_PARENS_CONTEXT = re.compile(r"^\s*(?:import\s|from\s|(?:async\s+)?de
 _RE_IMPORT_STATEMENT = re.compile(r"^\s*(?:from|import)\s[^;]*$")
 """Cursor in an import statement, where names from the session aren't useful"""
 
-_RE_PARENTHESIZED_IMPORT = re.compile(r"^[ \t]*from\s[^\n(]*\simport\s*\([\w\s,]*\Z", re.MULTILINE)
+_RE_PARENTHESIZED_IMPORT = re.compile(
+    r"^[ \t]*from\s[^\n(]*\simport\s*\((?:[\w\s,]|#.*\n)*\Z", re.MULTILINE
+)
 """Source that ends in the parentheses of an import, which can span lines: `from x import (a, b`"""
 
 _RE_ASSIGNMENT_AFTER = re.compile(r"^\s*(?:[-+*/%&|^@:]|//|\*\*|<<|>>)?=(?!=)")
