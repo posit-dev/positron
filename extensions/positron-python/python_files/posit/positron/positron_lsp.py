@@ -184,6 +184,9 @@ _RE_NO_CALL_PARENS_CONTEXT = re.compile(r"^\s*(?:import\s|from\s|(?:async\s+)?de
 _RE_IMPORT_STATEMENT = re.compile(r"^\s*(?:from|import)\s[^;]*$")
 """Cursor in an import statement, where names from the session aren't useful"""
 
+_RE_PARENTHESIZED_IMPORT = re.compile(r"^[ \t]*from\s[^\n(]*\simport\s*\([\w\s,]*\Z", re.MULTILINE)
+"""Source that ends in the parentheses of an import, which can span lines: `from x import (a, b`"""
+
 _RE_ASSIGNMENT_AFTER = re.compile(r"^\s*(?:[-+*/%&|^@:]|//|\*\*|<<|>>)?=(?!=)")
 """Text after a name that makes it an assignment target or keyword argument name: `= 1`, `+= 1`, `:= 1`"""
 
@@ -881,8 +884,8 @@ def _handle_completion(
 
     # Don't complete comments or shell commands
     # A line in a multi-line string can start with the same characters, but it's neither of those
-    if trimmed_line.startswith((_COMMENT_PREFIX, _SHELL_PREFIX)) and not _open_contexts(
-        source_before_line
+    if trimmed_line.startswith((_COMMENT_PREFIX, _SHELL_PREFIX)) and not _is_in_string_content(
+        _open_contexts(source_before_line)
     ):
         return None
 
@@ -979,7 +982,10 @@ def _handle_completion(
         ):
             # Magic command completion only
             pass  # Will add magics below
-        elif not open_contexts and _RE_IMPORT_STATEMENT.search(text_before_cursor):
+        elif not open_contexts and (
+            _RE_IMPORT_STATEMENT.search(text_before_cursor)
+            or _RE_PARENTHESIZED_IMPORT.search(source_before_cursor)
+        ):
             # Only modules and their members are useful here, and static analysis offers those
             pass
         else:

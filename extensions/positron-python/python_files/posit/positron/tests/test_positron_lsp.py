@@ -1400,6 +1400,7 @@ class TestCompletions:
             pytest.param('f"""\n%{d', id="fstring_field_after_percent"),
             pytest.param('f"""\nfrom {d', id="fstring_field_after_from"),
             pytest.param("import os; d", id="after_import_statement"),
+            pytest.param("from os import (\n    path,\n)\nd", id="after_parenthesized_import"),
         ],
     )
     def test_names_outside_string_content(self, source: str, tmp_path: Path) -> None:
@@ -1496,7 +1497,14 @@ class TestCompletions:
 
     @pytest.mark.parametrize(
         "source",
-        ["from os.path import d", "from os import d", "from os import path, d", "import d"],
+        [
+            "from os.path import d",
+            "from os import d",
+            "from os import path, d",
+            "import d",
+            "from os import (\n    d",
+            "from os import (\n    path,\n    d",
+        ],
     )
     def test_no_names_in_import(self, source: str) -> None:
         """Test that names from the session aren't offered in import statements."""
@@ -1525,7 +1533,7 @@ class TestCompletions:
         assert {c.label for c in self._completions(server, text_document)} == {"df"}
 
     @pytest.mark.parametrize(
-        "source", ["# d", '# say "', "!d", '!ls "', '# f"{d', 'x = """\n"""\n# d']
+        "source", ["# d", 'f"""\n{(\n# d', '# say "', "!d", '!ls "', '# f"{d', 'x = """\n"""\n# d']
     )
     def test_no_completions_in_comment_or_shell_command(self, source: str, tmp_path: Path) -> None:
         """Test that nothing is offered in comments and shell commands, even after a quote."""
