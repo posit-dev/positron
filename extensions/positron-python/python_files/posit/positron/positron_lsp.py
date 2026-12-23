@@ -136,10 +136,11 @@ _RE_STRING_LITERAL = re.compile(r'(["\'])([^"\']*)?$')
 
 Groups: (1) quote char, (2) optional string content"""
 
-_RE_STRING_SCAN = re.compile(r"\\[^{}]|[\"'#{}\n]")
+_RE_STRING_SCAN = re.compile(r"\\(?:\r\n|[^{}])|[\"'#()\[\]{}:\n]")
 """Characters that can change whether the text after them is code or string content
 
-A backslash escapes the next character, except for braces: `rf"\\{x}"` has a replacement field."""
+A backslash escapes the next character or CRLF line ending, except for braces: `rf"\\{x}"` has a
+replacement field."""
 
 _RE_FORMAT_STRING_PREFIX = re.compile(r"(?<!\w)(?:[ft]r?|r[ft])$", re.IGNORECASE)
 """Prefix before the opening quote of an f-string or t-string"""
@@ -1652,10 +1653,16 @@ class _OpenString(NamedTuple):
     is_format: bool  # f-string or t-string, which can hold code in braces
 
 
-_OPEN_BRACE = "{"
-"""Marks an unclosed brace in code, including an f-string replacement field"""
+class _Nesting(enum.Enum):
+    """Part of an f-string replacement field that is still open at some point in the source."""
 
-_OpenContext = _OpenString | str
+    FIELD = enum.auto()  # expression in a replacement field, e.g. after `f"{`
+    FORMAT_SPEC = enum.auto()  # text after the field's colon, e.g. after `f"{x:`
+    BRACE = enum.auto()  # `{` inside the expression, e.g. a dict
+    BRACKET = enum.auto()  # `(` or `[` inside the expression
+
+
+_OpenContext = _OpenString | _Nesting
 
 
 def _scan_string_char(text: str, pos: int, string: _OpenString, stack: list[_OpenContext]) -> int:
@@ -1663,10 +1670,24 @@ def _scan_string_char(text: str, pos: int, string: _OpenString, stack: list[_Ope
     if text.startswith(string.quote, pos):
         stack.pop()
         return pos + len(string.quote)
-    if string.is_format and text[pos] == _OPEN_BRACE:
+    if string.is_format and text[pos] == "{":
         if text.startswith("{{", pos):
             return pos + 2
-        stack.append(_OPEN_BRACE)
+        stack.append(_Nesting.FIELD)
+    return pos + 1
+
+
+def _scan_format_spec_char(text: str, pos: int, stack: list[_OpenContext]) -> int:
+    """Handle a delimiter at `pos` in a format spec. Returns the next position to scan."""
+    string = stack[-2]
+    assert isinstance(string, _OpenString)
+    if text.startswith(string.quote, pos):
+        del stack[-2:]
+        return pos + len(string.quote)
+    if text[pos] == "{":
+        stack.append(_Nesting.FIELD)
+    elif text[pos] == "}":
+        stack.pop()
     return pos + 1
 
 
@@ -1675,18 +1696,32 @@ def _scan_code_char(text: str, pos: int, stack: list[_OpenContext]) -> int:
     char = text[pos]
     if char in "\"'":
         quote = char * 3 if text.startswith(char * 3, pos) else char
+        # A prefix has at most two characters, plus one to check that it isn't part of a longer name
         is_format = _RE_FORMAT_STRING_PREFIX.search(text[max(0, pos - 3) : pos]) is not None
         stack.append(_OpenString(quote, is_format))
         return pos + len(quote)
-    # In a replacement field, `#` can be part of the format spec, like `f"{x:#x}"`
-    if char == "#" and not any(isinstance(context, _OpenString) for context in stack):
+    if stack:
+        _update_field_nesting(char, stack)
+    elif char == "#":
         line_end = text.find("\n", pos)
         return len(text) if line_end < 0 else line_end
-    if char == _OPEN_BRACE:
-        stack.append(_OPEN_BRACE)
-    elif char == "}" and stack:
-        stack.pop()
     return pos + 1
+
+
+def _update_field_nesting(char: str, stack: list[_OpenContext]) -> None:
+    """Update the stack for a bracket or colon in a replacement field's expression."""
+    if char == "{":
+        stack.append(_Nesting.BRACE)
+    elif char in "([":
+        stack.append(_Nesting.BRACKET)
+    elif char in ")]" and stack[-1] is _Nesting.BRACKET:
+        stack.pop()
+    elif char == "}":
+        # Also drop unclosed brackets, like in `f"{f(}"`
+        while stack.pop() is _Nesting.BRACKET:
+            pass
+    elif char == ":" and stack[-1] is _Nesting.FIELD:
+        stack[-1] = _Nesting.FORMAT_SPEC
 
 
 def _close_single_line_strings(stack: list[_OpenContext]) -> None:
@@ -1698,7 +1733,10 @@ def _close_single_line_strings(stack: list[_OpenContext]) -> None:
 
 
 def _open_contexts(text: str) -> list[_OpenContext]:
-    """Return the strings and braces still open at the end of `text`, outermost first."""
+    """Return the strings, and nesting in their replacement fields, still open at the end of `text`.
+
+    They're ordered outermost first. The stack is empty in code that isn't in an f-string.
+    """
     stack: list[_OpenContext] = []
     pos = 0
     while match := _RE_STRING_SCAN.search(text, pos):
@@ -1711,6 +1749,8 @@ def _open_contexts(text: str) -> list[_OpenContext]:
             pos += 1
         elif isinstance(context, _OpenString):
             pos = _scan_string_char(text, pos, context, stack)
+        elif context is _Nesting.FORMAT_SPEC:
+            pos = _scan_format_spec_char(text, pos, stack)
         else:
             pos = _scan_code_char(text, pos, stack)
     return stack
@@ -1718,13 +1758,15 @@ def _open_contexts(text: str) -> list[_OpenContext]:
 
 def _is_inside_string(text: str) -> bool:
     """Check if cursor is anywhere inside an unclosed string literal."""
-    return any(isinstance(context, _OpenString) for context in _open_contexts(text))
+    return bool(_open_contexts(text))
 
 
 def _is_in_string_content(text: str) -> bool:
-    """Check if cursor is in the text of a string literal, not in an f-string replacement field."""
+    """Check if cursor is in the text of a string literal, not in an f-string expression."""
     contexts = _open_contexts(text)
-    return bool(contexts) and isinstance(contexts[-1], _OpenString)
+    if not contexts:
+        return False
+    return isinstance(contexts[-1], _OpenString) or contexts[-1] is _Nesting.FORMAT_SPEC
 
 
 def _is_series_like(obj: Any) -> bool:

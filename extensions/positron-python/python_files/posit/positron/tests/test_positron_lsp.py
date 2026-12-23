@@ -1347,6 +1347,9 @@ class TestCompletions:
             ),
             pytest.param('x = "df.groupby(', None, set(), id="call_text"),
             pytest.param('x = """\ndf.groupby(', None, set(), id="triple_quoted_call_text"),
+            pytest.param('x = "a\\\r\nd', None, set(), id="crlf_continuation"),
+            pytest.param('f"{1:d', None, set(), id="format_spec"),
+            pytest.param('f"{1:{2}d', None, set(), id="format_spec_after_nested_field"),
         ],
     )
     def test_no_names_in_string(
@@ -1379,6 +1382,12 @@ class TestCompletions:
             pytest.param('x = f"""{1:#x}"""\nd', id="after_format_spec_hash"),
             pytest.param('x = "oops\nd', id="after_unterminated_line"),
             pytest.param("# don't\nd", id="after_comment_apostrophe"),
+            pytest.param('x = "a\\\r\nb" + d', id="after_crlf_continuation"),
+            pytest.param('x = f"""\n{1:%b \'%y}\n"""\nd', id="after_format_spec_quote"),
+            pytest.param('f"{1:{d', id="format_spec_nested_field"),
+            pytest.param('f"{[1][0:d', id="fstring_slice"),
+            pytest.param('f"{(lambda: d', id="fstring_lambda"),
+            pytest.param('f"{ {1: d', id="fstring_dict"),
         ],
     )
     def test_names_outside_string_content(self, source: str, tmp_path: Path) -> None:
