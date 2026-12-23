@@ -165,6 +165,9 @@ _RE_ATTRIBUTE_ACCESS = re.compile(r".*?(\w[\w\.]*)\.(\w*)$")
 
 Groups: (1) base expression, (2) attribute prefix"""
 
+_RE_ATTRIBUTE_POSITION = re.compile(r"\.\s*\w*$")
+"""Cursor where only an attribute name can go, even if we can't resolve what it's on: `f().attr`"""
+
 _RE_TRAILING_TOKEN = re.compile(r"\s*([^\s]*)$")
 """Trailing non-whitespace token (last word including special chars)
 
@@ -889,6 +892,10 @@ def _handle_completion(
     source_before_cursor = "".join(document.lines[: params.position.line]) + text_before_cursor
     in_string_content = _is_in_string_content(source_before_cursor)
 
+    # Nothing can go right after a closing quote, but typing one triggers completions
+    if not in_string_content and text_before_cursor.endswith(("'", '"')):
+        return None
+
     # Check for parameter completion first (e.g., inside a function call like "f(")
     if "(" in text_before_cursor and not in_string_content:
         param_items, inside_function_call = _get_parameter_completions(server, text_before_cursor)
@@ -931,29 +938,28 @@ def _handle_completion(
             )
         )
 
-    # Check for os.getenv() completions (e.g., os.getenv(" or os.getenv(key=")
-    getenv_items = _get_getenv_completions(
-        server, text_before_cursor, text_after_cursor, document=document
-    )
-    items.extend(getenv_items)
-
-    # Check for DataFrame column name completions in method calls
-    col_name_items = _get_column_name_completions(server, text_before_cursor, text_after_cursor)
-    items.extend(col_name_items)
-
-    # Check for path completions in bare string literals (not subscript access, not getenv, not columns)
     subscript_match = dict_key_match or int_key_match
-    if not subscript_match and not getenv_items and not col_name_items:
-        path_items = _get_path_completions(
-            server, text_before_cursor, text_after_cursor, params.position
+    if in_string_content:
+        # Check for os.getenv() completions (e.g., os.getenv(" or os.getenv(key=")
+        getenv_items = _get_getenv_completions(
+            server, text_before_cursor, text_after_cursor, document=document
         )
-        if path_items:
-            _set_completion_priority(path_items)
-            return types.CompletionList(is_incomplete=False, items=path_items)
+        items.extend(getenv_items)
 
-    if not subscript_match and not in_string_content:
-        if "." in text_before_cursor and "(" not in text_before_cursor.split(".")[-1]:
-            # Attribute completion (only if not inside a function call)
+        # Check for DataFrame column name completions in method calls
+        col_name_items = _get_column_name_completions(server, text_before_cursor, text_after_cursor)
+        items.extend(col_name_items)
+
+        # Check for path completions in bare string literals (not subscript access, not getenv, not columns)
+        if not subscript_match and not getenv_items and not col_name_items:
+            path_items = _get_path_completions(
+                server, text_before_cursor, text_after_cursor, params.position
+            )
+            if path_items:
+                _set_completion_priority(path_items)
+                return types.CompletionList(is_incomplete=False, items=path_items)
+    elif not subscript_match:
+        if _RE_ATTRIBUTE_POSITION.search(text_before_cursor):
             items.extend(_get_attribute_completions(server, text_before_cursor))
         elif trimmed_line.startswith((_LINE_MAGIC_PREFIX, _CELL_MAGIC_PREFIX)):
             # Magic command completion only

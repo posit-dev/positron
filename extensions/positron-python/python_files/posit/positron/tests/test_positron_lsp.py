@@ -1384,10 +1384,14 @@ class TestCompletions:
             pytest.param("# don't\nd", id="after_comment_apostrophe"),
             pytest.param('x = "a\\\r\nb" + d', id="after_crlf_continuation"),
             pytest.param('x = f"""\n{1:%b \'%y}\n"""\nd', id="after_format_spec_quote"),
+            pytest.param('print(f"{1:\'>10}", d', id="after_format_spec_quote_same_line"),
             pytest.param('f"{1:{d', id="format_spec_nested_field"),
             pytest.param('f"{[1][0:d', id="fstring_slice"),
             pytest.param('f"{(lambda: d', id="fstring_lambda"),
             pytest.param('f"{ {1: d', id="fstring_dict"),
+            pytest.param('f"{x.shape[0]} rows of {d', id="fstring_field_after_period"),
+            pytest.param('print("Done.", d', id="after_period_in_string"),
+            pytest.param("x = 1.5 * d", id="after_float"),
         ],
     )
     def test_names_outside_string_content(self, source: str, tmp_path: Path) -> None:
@@ -1396,6 +1400,39 @@ class TestCompletions:
         text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
         completions = self._completions(server, text_document)
         assert "df" in {c.label for c in completions}
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            pytest.param('x = "abc"', id="assignment"),
+            pytest.param('open("")', id="empty_string"),
+            pytest.param('df.groupby("alpha"', id="column_argument"),
+            pytest.param('os.getenv("HOME"', id="environment_variable"),
+            pytest.param('f"{df}"', id="fstring"),
+        ],
+    )
+    def test_no_completions_after_closing_quote(self, source: str, tmp_path: Path) -> None:
+        """Test that typing a closing quote, which is a trigger character, offers nothing."""
+        (tmp_path / "data.csv").touch()
+        namespace = {"df": pd.DataFrame({"alpha": []}), "os": os}
+        server = create_test_server(namespace, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        character = source.rindex('"') + 1
+        assert self._completions(server, text_document, character) == []
+
+    def test_no_paths_after_string(self, tmp_path: Path) -> None:
+        """Test that file paths aren't offered in code after a string."""
+        (tmp_path / "data.csv").touch()
+        server = create_test_server({"df": 1}, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, 'x = "a"d')
+        assert {c.label for c in self._completions(server, text_document)} == {"df"}
+
+    @pytest.mark.parametrize("source", ["df.head().d", "df['a'].d", "df. d"])
+    def test_no_names_after_attribute_dot(self, source: str) -> None:
+        """Test that names aren't offered as attributes of an expression we can't resolve."""
+        server = create_test_server({"df": pd.DataFrame({"a": []})})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
 
     def test_names_in_fstring_field_after_emoji(self) -> None:
         """Test that an emoji, which the client counts as two characters, doesn't shift the cursor."""
