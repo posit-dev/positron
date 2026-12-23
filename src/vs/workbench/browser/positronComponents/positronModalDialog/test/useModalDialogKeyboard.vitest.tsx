@@ -107,6 +107,48 @@ describe('useModalDialogKeyboard', () => {
 		}).toEqual({ clicked: 0, preventedDefault: false });
 	});
 
+	it.each([
+		{ control: 'a button', role: 'button', element: <button>Control</button> },
+		{ control: 'a link', role: 'link', element: <a href='https://example.com'>Control</a> },
+		// Stands in for a code editor, whose EditContext input jsdom can't create.
+		{ control: 'a code editor', role: 'textbox', element: <div aria-label='Control' className='native-edit-context' role='textbox' tabIndex={0} /> },
+	])('leaves Enter to $control that has focus, instead of clicking the default button', ({ role, element }) => {
+		const onDefault = vi.fn();
+		render(
+			<Harness onKeyDown={emitter.event}>
+				{element}
+				<button className='default' onClick={onDefault}>OK</button>
+			</Harness>
+		);
+		screen.getByRole(role, { name: 'Control' }).focus();
+
+		const { preventDefault, stopPropagation } = press('Enter');
+
+		expect({
+			clicked: onDefault.mock.calls.length,
+			preventedDefault: preventDefault.mock.calls.length > 0,
+			stoppedPropagation: stopPropagation.mock.calls.length > 0,
+		}).toEqual({ clicked: 0, preventedDefault: false, stoppedPropagation: false });
+	});
+
+	it.each([
+		{ control: 'a text input', role: 'textbox', element: <input type='text' /> },
+		{ control: 'a radio button', role: 'radio', element: <input type='radio' /> },
+	])('Enter clicks the default button when $control has focus', ({ role, element }) => {
+		const onDefault = vi.fn();
+		render(
+			<Harness onKeyDown={emitter.event}>
+				{element}
+				<button className='default' onClick={onDefault}>OK</button>
+			</Harness>
+		);
+		screen.getByRole(role).focus();
+
+		press('Enter');
+
+		expect(onDefault).toHaveBeenCalledTimes(1);
+	});
+
 	it('leaves Enter alone entirely when the dialog handles it', () => {
 		const onDefault = vi.fn();
 		render(
