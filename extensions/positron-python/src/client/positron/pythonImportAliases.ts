@@ -96,4 +96,32 @@ export const IMPORT_TO_DISTRIBUTION: Readonly<Record<string, string>> = {
     // Packaging / tooling.
     pkg_resources: 'setuptools',
     attr: 'attrs',
+    git: 'GitPython',
+};
+
+/**
+ * Import names whose conda package has a different name than on PyPI. Checked
+ * before `IMPORT_TO_DISTRIBUTION` in conda sessions.
+ *
+ * Unlike that map, an entry here also rules out the import name itself: for
+ * most of these, conda uses that name for a C library or a program, so offering
+ * it would install the wrong package.
+ */
+export const IMPORT_TO_CONDA_PACKAGE: Readonly<Record<string, string>> = {
+    // The import name is a C/C++ library or a program on conda.
+    blosc: 'python-blosc',
+    flatbuffers: 'python-flatbuffers',
+    graphviz: 'python-graphviz',
+    igraph: 'python-igraph',
+    lmdb: 'python-lmdb',
+    redis: 'redis-py',
+    snappy: 'python-snappy',
+    xxhash: 'python-xxhash',
+
+    // The import name is missing, broken or outdated on conda.
+    build: 'python-build',
+    cv2: 'py-opencv',
+    docker: 'docker-py',
+    tables: 'pytables',
+    torch: 'pytorch',
 };

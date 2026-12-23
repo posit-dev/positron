@@ -221,6 +221,12 @@ export function createPositronApiFactoryAndRegisterActors(accessor: ServicesAcce
 				const extensionId = extension.identifier.value;
 				return extHostLanguageRuntime.emitPerfMark(extensionId, name);
 			},
+			get languageIds() {
+				return extHostLanguageRuntime.languageIds;
+			},
+			get onDidChangeLanguageIds() {
+				return extHostLanguageRuntime.onDidChangeLanguageIds;
+			},
 			get onDidRegisterRuntime() {
 				return extHostLanguageRuntime.onDidRegisterRuntime;
 			},

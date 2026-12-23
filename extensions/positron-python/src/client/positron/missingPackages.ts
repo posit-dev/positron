@@ -73,6 +73,12 @@ export function pythonMissingPackageProbe(errorMessage: string): string | undefi
 }
 
 /**
+ * How many missing imports to look up at the same time. A lookup can take
+ * seconds, and the run check only warns if the result is ready in time.
+ */
+const LOOKUP_BATCH_SIZE = 5;
+
+/**
  * Analyzes Python code and returns the packages it references that are not
  * importable in this session AND that resolve to an installable distribution.
  *
@@ -110,21 +116,27 @@ export async function listMissingPythonPackages(
 
     const result: positron.RuntimeMissingPackage[] = [];
     const seen = new Set<string>();
-    for (const module of missing) {
+    for (let i = 0; i < missing.length; i += LOOKUP_BATCH_SIZE) {
         if (token?.isCancellationRequested) {
             break;
         }
-        const installName = await resolveInstallName(module, packageManager, token);
-        if (installName) {
-            const canonical = canonicalizePyPIName(installName);
-            if (!seen.has(canonical)) {
-                seen.add(canonical);
-                result.push({
-                    name: installName,
-                    referencedName: canonicalizePyPIName(module) !== canonical ? module : undefined,
-                });
+        const batch = missing.slice(i, i + LOOKUP_BATCH_SIZE);
+        const installNames = await Promise.all(
+            batch.map((module) => resolveInstallName(module, packageManager, token)),
+        );
+        batch.forEach((module, index) => {
+            const installName = installNames[index];
+            if (installName) {
+                const canonical = canonicalizePyPIName(installName);
+                if (!seen.has(canonical)) {
+                    seen.add(canonical);
+                    result.push({
+                        name: installName,
+                        referencedName: canonicalizePyPIName(module) !== canonical ? module : undefined,
+                    });
+                }
             }
-        }
+        });
     }
     return result;
 }
@@ -147,13 +159,13 @@ async function resolveInstallName(
     packageManager: IPackageManager,
     token?: vscode.CancellationToken,
 ): Promise<string | undefined> {
-    for (const candidate of candidateDistributions(module)) {
+    for (const candidate of candidateDistributions(module, packageManager)) {
         if (token?.isCancellationRequested) {
             return undefined;
         }
         let resolved: string | undefined;
         try {
-            resolved = await searchExact(candidate, packageManager, token);
+            resolved = await packageManager.resolvePackageName(candidate, token);
         } catch {
             return undefined;
         }
@@ -165,35 +177,21 @@ async function resolveInstallName(
 }
 
 /**
- * Candidate distribution names to try for an import name: the curated alias (if
- * any) first, then the import name itself. The import name is PEP 503
+ * Candidate distribution names to try for an import name. An alias from the
+ * package manager is the only candidate, because the import name can be an
+ * unrelated package there (`graphviz` on conda is the C program). Otherwise, the
+ * curated alias (if any) comes first, then the import name itself. The import name is PEP 503
  * normalized (`flask_cors` -> `flask-cors`) because an exact-name lookup only
  * confirms that a project exists; it does not return the published spelling.
  */
-function candidateDistributions(module: string): string[] {
+function candidateDistributions(module: string, packageManager: IPackageManager): string[] {
+    const managerAlias = packageManager.importAliases?.[module];
+    if (managerAlias) {
+        return [managerAlias];
+    }
     const alias = IMPORT_TO_DISTRIBUTION[module];
     const normalized = canonicalizePyPIName(module);
     return alias ? [alias, normalized] : [normalized];
-}
-
-/**
- * Returns the repository's exact (canonicalized) name match for a query, or
- * undefined when the repository has no such project. Uses the manager's
- * exact-name lookup when it has one, so a yes/no question never pays for a
- * fuzzy search (for PyPI, a download of the full project index). Throws when
- * the lookup fails, so callers can tell "absent" from "unknown".
- */
-async function searchExact(
-    query: string,
-    packageManager: IPackageManager,
-    token?: vscode.CancellationToken,
-): Promise<string | undefined> {
-    if (packageManager.resolvePackageName) {
-        return packageManager.resolvePackageName(query, token);
-    }
-    const matches = await packageManager.searchPackages(query, token);
-    const canonical = canonicalizePyPIName(query);
-    return matches.find((pkg) => canonicalizePyPIName(pkg.name) === canonical)?.name;
 }
 
 /**

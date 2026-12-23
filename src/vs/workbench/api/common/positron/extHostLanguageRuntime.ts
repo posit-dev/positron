@@ -383,6 +383,15 @@ export class ExtHostLanguageRuntime implements extHostProtocol.ExtHostLanguageRu
 	// The event that fires when a runtime is registered.
 	public onDidRegisterRuntime = this._onDidRegisterRuntimeEmitter.event;
 
+	// The language IDs that have a runtime provider, as last sent by the main thread.
+	private _languageIds: readonly string[] = Object.freeze([]);
+
+	// The event emitter for the onDidChangeLanguageIds event.
+	private readonly _onDidChangeLanguageIdsEmitter = new Emitter<readonly string[]>;
+
+	// The event that fires when the language IDs change.
+	public onDidChangeLanguageIds = this._onDidChangeLanguageIdsEmitter.event;
+
 	// The event emitter for the onDidChangeForegroundSession event.
 	private readonly _onDidChangeForegroundSessionEmitter = new Emitter<string | undefined>;
 
@@ -537,6 +546,21 @@ export class ExtHostLanguageRuntime implements extHostProtocol.ExtHostLanguageRu
 	 */
 	$onDidRegisterLanguageRuntime(metadata: ILanguageRuntimeMetadata): void {
 		this._onDidRegisterRuntimeEmitter.fire(metadata);
+	}
+
+	/** The language IDs that have a runtime provider. */
+	get languageIds(): readonly string[] {
+		return this._languageIds;
+	}
+
+	/**
+	 * Receives the language IDs from the main thread, once at startup and again
+	 * whenever they change.
+	 */
+	$acceptLanguageIds(languageIds: readonly string[]): void {
+		// Frozen because every extension shares the same array.
+		this._languageIds = Object.freeze([...languageIds]);
+		this._onDidChangeLanguageIdsEmitter.fire(this._languageIds);
 	}
 
 	/**

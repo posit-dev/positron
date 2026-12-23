@@ -5,6 +5,7 @@
 
 import * as positron from 'positron';
 import * as vscode from 'vscode';
+import { raceCancellationError } from '../../chat/utils';
 import { IProcessServiceFactory } from '../../common/process/types';
 import { ITerminalServiceFactory } from '../../common/terminal/types';
 import { IComponentAdapter, ICondaService } from '../../interpreter/contracts';
@@ -12,6 +13,14 @@ import { IServiceContainer } from '../../ioc/types';
 import { traceWarn } from '../../logging';
 import { IPackageManager, MessageEmitter, PackageSession } from './types';
 import { classifyPackages, KernelPackageEntry } from './bundledPackages';
+import { CondaChannels, condaPackageExists, parseCondaChannels } from './condaPackageLookup';
+import { IMPORT_TO_CONDA_PACKAGE } from '../pythonImportAliases';
+
+/**
+ * How long the configured channels stay fresh. Short, because users add a
+ * channel when they are about to install something from it.
+ */
+const CHANNELS_TTL_MS = 5 * 60 * 1000;
 
 /** Package info returned by `conda search --json` */
 interface CondaPackageInfo {
@@ -79,6 +88,14 @@ function parseCondaSearchResult(jsonString: string): CondaSearchResult {
  * Runs conda commands in the terminal and streams output to the user.
  */
 export class CondaPackageManager implements IPackageManager {
+    readonly importAliases = IMPORT_TO_CONDA_PACKAGE;
+
+    /** The configured channels, kept so that package lookups rarely run conda. */
+    private _channels?: { value: Promise<CondaChannels>; readAt: number };
+
+    /** Whether a failed package lookup was logged. Lookups run as the user types, so one log line is enough. */
+    private _loggedLookupFailure = false;
+
     constructor(
         private readonly _pythonPath: string,
         _messageEmitter: MessageEmitter,
@@ -208,9 +225,77 @@ export class CondaPackageManager implements IPackageManager {
         return versions;
     }
 
+    async resolvePackageName(name: string, token?: vscode.CancellationToken): Promise<string | undefined> {
+        if (token?.isCancellationRequested) {
+            throw new vscode.CancellationError();
+        }
+        const lookup = this._lookUpPackageName(name);
+        // Cancelling stops the wait, not the requests: other callers share them,
+        // and the answers are cached for the next check.
+        return token ? raceCancellationError(lookup, token) : lookup;
+    }
+
     // =========================================================================
     // Private helper methods
     // =========================================================================
+
+    private async _lookUpPackageName(name: string): Promise<string | undefined> {
+        // Conda treats `-` and `_` as different, and callers pass the `-` spelling.
+        const lowercase = name.toLowerCase();
+        const spellings = [...new Set([lowercase, lowercase.replace(/-/g, '_')])];
+        try {
+            const channels = await this._getChannels();
+            const lookups = await Promise.allSettled(
+                spellings.map((spelling) => condaPackageExists(spelling, channels)),
+            );
+            const found = lookups.findIndex((lookup) => lookup.status === 'fulfilled' && lookup.value);
+            if (found >= 0) {
+                return spellings[found];
+            }
+            // Without a match, one failed lookup makes the answer unknown.
+            const failed = lookups.find((lookup): lookup is PromiseRejectedResult => lookup.status === 'rejected');
+            if (failed) {
+                throw failed.reason;
+            }
+            return undefined;
+        } catch (e) {
+            if (!this._loggedLookupFailure) {
+                this._loggedLookupFailure = true;
+                traceWarn(
+                    'Could not look up a conda package, so Positron may not offer to install missing packages.',
+                    e,
+                );
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Get the configured channels. Reading them runs `conda info`, so the result
+     * is kept for a few minutes. A failure is not kept.
+     */
+    private _getChannels(): Promise<CondaChannels> {
+        if (this._channels && Date.now() - this._channels.readAt < CHANNELS_TTL_MS) {
+            return this._channels.value;
+        }
+        const value = this._readChannels();
+        const entry = { value, readAt: Date.now() };
+        this._channels = entry;
+        value.catch(() => {
+            if (this._channels === entry) {
+                this._channels = undefined;
+            }
+        });
+        return value;
+    }
+
+    private async _readChannels(): Promise<CondaChannels> {
+        const info = await this._serviceContainer.get<ICondaService>(ICondaService).getCondaInfo();
+        if (!info?.channels) {
+            throw new Error('Could not determine the configured conda channels.');
+        }
+        return parseCondaChannels(info.channels);
+    }
 
     /**
      * Ensure conda is available, throwing an error if not.

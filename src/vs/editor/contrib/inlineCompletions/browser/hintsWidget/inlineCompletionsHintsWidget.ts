@@ -17,9 +17,15 @@ import { IObservable, autorun, autorunWithStore, derived, derivedObservableWithC
 import { OS } from '../../../../../base/common/platform.js';
 import { ThemeIcon } from '../../../../../base/common/themables.js';
 import { localize } from '../../../../../nls.js';
-import { MenuEntryActionViewItem, getActionBarActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
+// --- Start Positron ---
+// import { MenuEntryActionViewItem, getActionBarActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import { MenuEntryActionViewItem, SubmenuEntryActionViewItem, getActionBarActions } from '../../../../../platform/actions/browser/menuEntryActionViewItem.js';
+// --- End Positron ---
 import { IMenuWorkbenchToolBarOptions, WorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
-import { IMenuService, MenuId, MenuItemAction } from '../../../../../platform/actions/common/actions.js';
+// --- Start Positron ---
+// import { IMenuService, MenuId, MenuItemAction } from '../../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuId, MenuItemAction, SubmenuItemAction } from '../../../../../platform/actions/common/actions.js';
+// --- End Positron ---
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
@@ -154,6 +160,11 @@ export class InlineSuggestionHintsContentWidget extends Disposable implements IC
 
 	private readonly toolBar: CustomizedMenuWorkbenchToolBar;
 
+	// --- Start Positron ---
+	/** Whether a submenu's dropdown is open */
+	private _submenuVisible = false;
+	// --- End Positron ---
+
 	// TODO@hediet: deprecate MenuId.InlineCompletionsActions
 	private readonly inlineCompletionsActionsMenus;
 
@@ -234,6 +245,15 @@ export class InlineSuggestionHintsContentWidget extends Disposable implements IC
 				if (action instanceof MenuItemAction) {
 					return instantiationService.createInstance(StatusBarViewItem, action, undefined);
 				}
+				// --- Start Positron ---
+				// Render submenus (such as the Console's settings menu) with their
+				// icon, and keep the suggestion shown while their dropdown is open.
+				if (action instanceof SubmenuItemAction) {
+					const item = instantiationService.createInstance(SubmenuEntryActionViewItem, action, { hoverDelegate: options.hoverDelegate });
+					item.onDidChangeVisibility(visible => InlineSuggestionHintsContentWidget._dropDownVisible = this._submenuVisible = visible);
+					return item;
+				}
+				// --- End Positron ---
 				if (action === this.availableSuggestionCountAction) {
 					const a = new ActionViewItemWithClassName(undefined, action, { label: true, icon: false });
 					a.setClass('availableSuggestionCount');
@@ -249,6 +269,16 @@ export class InlineSuggestionHintsContentWidget extends Disposable implements IC
 			this.availableSuggestionCountAction,
 			this.nextAction,
 		]);
+
+		// --- Start Positron ---
+		// A submenu's item does not report its dropdown closing when it is
+		// disposed with the dropdown open, so clear the flag here.
+		this._register(toDisposable(() => {
+			if (this._submenuVisible) {
+				InlineSuggestionHintsContentWidget._dropDownVisible = false;
+			}
+		}));
+		// --- End Positron ---
 
 		this._register(this.toolBar.onDidChangeDropdownVisibility(e => {
 			InlineSuggestionHintsContentWidget._dropDownVisible = e;
