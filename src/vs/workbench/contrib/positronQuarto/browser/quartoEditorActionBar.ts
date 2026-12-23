@@ -29,16 +29,21 @@ export const QUARTO_LANG_WHEN = ContextKeyExpr.or(
 const QUARTO_VISUAL_EDITOR_ID = 'quarto.visualEditor';
 
 /**
+ * Hides a control in the Quarto visual editor, for commands that need a code
+ * editor. The visual editor is a custom editor over the same .qmd resource, so
+ * it shares the source editor's resourceLangId. activeCustomEditorId is set
+ * per editor group, so a source editor beside a visual editor keeps its
+ * controls.
+ */
+export const QUARTO_NOT_VISUAL_EDITOR_WHEN = CONTEXT_ACTIVE_CUSTOM_EDITOR_ID.notEqualsTo(QUARTO_VISUAL_EDITOR_ID);
+
+/**
  * Shows inline output controls only in the source editor. The visual editor
- * is a custom editor over the same .qmd resource, so it shares the source
- * editor's resourceLangId. It does not support inline output (see
- * posit-dev/positron#14067), and the inline output commands need a code
- * editor. activeCustomEditorId is set per editor group, so a source editor
- * beside a visual editor keeps its controls.
+ * does not support inline output (see posit-dev/positron#14067).
  */
 export const QUARTO_INLINE_OUTPUT_SOURCE_EDITOR_WHEN = ContextKeyExpr.and(
 	QUARTO_INLINE_OUTPUT_ENABLED,
-	CONTEXT_ACTIVE_CUSTOM_EDITOR_ID.notEqualsTo(QUARTO_VISUAL_EDITOR_ID),
+	QUARTO_NOT_VISUAL_EDITOR_WHEN,
 );
 
 /**
