@@ -21,8 +21,8 @@ export interface ISessionRow {
 	readonly name: string;
 	readonly languageId: string;
 	readonly suspended: boolean;
-	/** The state, or why the session can't be acted on. */
-	readonly status: string;
+	/** The state, or why the session can't be acted on. Unset for a suspended session, whose group says so. */
+	readonly status?: string;
 	/** The progress of a suspend or resume, if one is underway. */
 	readonly progress?: string;
 	/** Memory in use, or disk used by the saved state. */
@@ -86,9 +86,7 @@ function recordRow(record: IRuntimeSuspendedSessionInfo, actions: SessionRowActi
 		name: record.sessionName,
 		languageId: record.languageId,
 		suspended: true,
-		status: available
-			? localize('positron.suspendedSessions.suspended', "Suspended")
-			: localize('positron.suspendedSessions.inUse', "In use by another window"),
+		status: available ? undefined : localize('positron.suspendedSessions.inUse', "In use by another window"),
 		size: { diskBytes: record.diskBytes, memoryBytes: record.memoryBytes },
 		lastUsed: toTime(record.lastUsed ?? record.suspendedAt),
 		actions: available ? actions : [],
@@ -146,7 +144,6 @@ export function buildSessionGroups(
 				name: session.dynState.sessionName,
 				languageId: session.runtimeMetadata.languageId,
 				suspended: true,
-				status: localize('positron.suspendedSessions.suspended', "Suspended"),
 				size: { diskBytes: record?.diskBytes, memoryBytes: record?.memoryBytes },
 				lastUsed: toTime(record?.lastUsed ?? record?.suspendedAt),
 				actions: ['resume', 'delete'],

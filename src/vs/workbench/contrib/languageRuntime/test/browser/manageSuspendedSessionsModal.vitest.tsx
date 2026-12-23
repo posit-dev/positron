@@ -117,7 +117,7 @@ describe('Manage Suspended Sessions dialog', () => {
 			}),
 			suspendStoreService: stubInterface<IRuntimeSuspendStoreService>({
 				onDidChangeStore: Event.None,
-				listSuspendedSessions: async () => options.records ?? [record],
+				listSuspendedSessions: async () => [...options.records ?? [record]],
 				getStoreInfo: async () => options.storeInfo ?? { usedBytes: 2048, maxBytes: 4096, freeDiskBytes: 1 << 30 },
 				deleteSuspendedSession: vi.fn(async () => { }),
 				adoptSuspendedSession: vi.fn(async () => {
@@ -286,6 +286,22 @@ describe('Manage Suspended Sessions dialog', () => {
 		await waitFor(() => expect(services.runtimeSessionService.resumeSession).toHaveBeenCalledWith('other', undefined));
 		expect(services.runtimeSessionService.restoreRuntimeSession).toHaveBeenCalledWith(
 			expect.objectContaining({ runtimeId: 'py-1' }), record.sessionMetadata, 'Python 3.12', true, true);
+	});
+
+	it('shows a session another window suspends while the dialog is open', async () => {
+		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+		try {
+			const records: IRuntimeSuspendedSessionInfo[] = [];
+			show({ records });
+			expect(await screen.findByText('used by 0 suspended sessions')).toBeInTheDocument();
+
+			records.push(record);
+			vi.advanceTimersByTime(5000);
+
+			expect(await screen.findByText('used by 1 suspended session')).toBeInTheDocument();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('prunes the store when it opens', async () => {

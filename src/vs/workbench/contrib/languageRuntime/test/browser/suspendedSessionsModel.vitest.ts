@@ -46,7 +46,7 @@ function summarize(groups: ISessionGroup[]) {
 	return groups.map(group => ({
 		label: group.label,
 		...(group.otherWorkspace && { otherWorkspace: group.otherWorkspace }),
-		rows: group.rows.map(row => `${row.name}: ${row.status} [${row.actions.join(' ')}]`),
+		rows: group.rows.map(row => `${row.name}: ${row.status ? `${row.status} ` : ''}[${row.actions.join(' ')}]`),
 	}));
 }
 
@@ -97,20 +97,20 @@ describe('buildSessionGroups', () => {
 			},
 			{
 				label: 'Suspended in This Workspace', rows: [
-					'sleeping: Suspended [resume delete]',
-					'here: Suspended [resume delete]',
-					'here-notebook: Suspended [resume delete]',
-					'untitled-notebook: Suspended [delete]',
+					'sleeping: [resume delete]',
+					'here: [resume delete]',
+					'here-notebook: [resume delete]',
+					'untitled-notebook: [delete]',
 				]
 			},
 			{
 				label: 'Alpha', otherWorkspace: { hasFolder: true }, rows: [
-					'labeled: Suspended [open adopt delete]',
+					'labeled: [open adopt delete]',
 					'taken: In use by another window []',
 				]
 			},
-			{ label: 'churn', otherWorkspace: { hasFolder: true }, rows: ['churn: Suspended [open adopt delete]'] },
-			{ label: 'No Folder', otherWorkspace: { hasFolder: false }, rows: ['empty-window: Suspended [adopt delete]'] },
+			{ label: 'churn', otherWorkspace: { hasFolder: true }, rows: ['churn: [open adopt delete]'] },
+			{ label: 'No Folder', otherWorkspace: { hasFolder: false }, rows: ['empty-window: [adopt delete]'] },
 		]);
 		expect([groups[0].rows[0].size, groups[1].rows[0].size]).toEqual([
 			{ memoryBytes: 100 },

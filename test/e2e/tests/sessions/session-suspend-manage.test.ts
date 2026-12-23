@@ -19,9 +19,9 @@ async function openManager(app: Application) {
 	return dialog;
 }
 
-/** A row's action button, which shows while the pointer is over the row. */
+/** The action button of the first row that has it, which shows while the pointer is over the row. */
 async function rowAction(dialog: Locator, name: RegExp) {
-	await dialog.locator('.session-row').filter({ has: dialog.page().getByRole('button', { name, includeHidden: true }) }).hover();
+	await dialog.locator('.session-row').filter({ has: dialog.page().getByRole('button', { name, includeHidden: true }) }).first().hover();
 	return dialog.getByRole('button', { name });
 }
 
@@ -67,6 +67,39 @@ test.describe('Sessions: Manage Suspended Sessions', {
 			await page.getByRole('dialog').filter({ hasText: 'You can\'t undo this action.' }).getByRole('button', { name: 'Delete' }).click();
 			await expect(dialog.getByText('There are no sessions.')).toBeVisible({ timeout: 30000 });
 			await closeManager(app);
+		});
+	});
+
+	test('R - Delete a session from another workspace, then reopen its workspace', async function ({ app, sessions, openFolder }) {
+		const page = app.code.driver.currentPage;
+		await openFolder('test-files/workspaces/long-running-loop');
+		await sessions.start(['r', 'r'], { reuse: false });
+
+		await test.step('Suspend both sessions and switch workspaces', async () => {
+			const dialog = await openManager(app);
+			for (let suspended = 1; suspended <= 2; suspended++) {
+				await (await rowAction(dialog, /^Suspend /)).click();
+				await expect(dialog.getByRole('button', { name: /^Resume /, includeHidden: true })).toHaveCount(suspended, { timeout: 60000 });
+			}
+			await closeManager(app);
+			await openFolder('r-session-hooks');
+		});
+
+		await test.step('Delete one of them', async () => {
+			const dialog = await openManager(app);
+			await dialog.getByRole('button', { name: /^Suspended in Other Workspaces / }).click();
+			const deleteButtons = dialog.getByRole('button', { name: /^Delete /, includeHidden: true });
+			await expect(deleteButtons).toHaveCount(2);
+			await (await rowAction(dialog, /^Delete /)).click();
+			await page.getByRole('dialog').filter({ hasText: 'You can\'t undo this action.' }).getByRole('button', { name: 'Delete' }).click();
+			await expect(deleteButtons).toHaveCount(1, { timeout: 30000 });
+			await closeManager(app);
+		});
+
+		await test.step('Only the other one comes back', async () => {
+			await openFolder('long-running-loop');
+			await sessions.expectSessionCountToBe(1);
+			await expect(page.getByText(/could not be (loaded|restored)/)).toHaveCount(0);
 		});
 	});
 

@@ -11,6 +11,7 @@ import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 // Other dependencies.
 import { localize } from '../../../../../nls.js';
+import { disposableWindowInterval, getActiveWindow } from '../../../../../base/browser/dom.js';
 import { fromNow } from '../../../../../base/common/date.js';
 import { getErrorMessage } from '../../../../../base/common/errors.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
@@ -150,6 +151,9 @@ const SECTION_HEIGHT = 36;
 const LIST_MAX_HEIGHT = 360;
 const LIST_EMPTY_HEIGHT = 72;
 
+/** How often to list the store again; other windows' changes to it fire no event here. */
+const REFRESH_INTERVAL_MS = 5000;
+
 /**
  * The Manage Suspended Sessions dialog: this window's sessions, and the
  * suspended sessions of every workspace, with what can be done to each.
@@ -195,6 +199,7 @@ const ManageSuspendedSessionsModal = ({ renderer, services }: ManageSuspendedSes
 		// The sessions change in place, so copy them to get a new state value.
 		const changed = () => setSessions([...services.runtimeSessionService.activeSessions]);
 		disposables.add(services.suspendStoreService.onDidChangeStore(refresh));
+		disposables.add(disposableWindowInterval(getActiveWindow(), refresh, REFRESH_INTERVAL_MS));
 		disposables.add(services.runtimeSessionService.onWillStartSession(changed));
 		disposables.add(services.runtimeSessionService.onDidChangeRuntimeState(e => {
 			changed();
