@@ -157,7 +157,8 @@ export interface IDefaultBrowserWindowOptionsOverrides {
 
 /**
  * Whether windows must never be shown or focused: `--hidden-window` is
- * only honored when running extension tests (`--extensionTestsPath`).
+ * only honored when running extension tests (`--extensionTestsPath`)
+ * or, in Positron, when running from source.
  */
 export function isHiddenWindowMode(environmentMainService: IEnvironmentMainService): boolean {
 	// --- Start Positron ---
