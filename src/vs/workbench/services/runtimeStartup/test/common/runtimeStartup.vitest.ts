@@ -1892,6 +1892,24 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			expect(ephemeralSessionIds()).toEqual([session.sessionId]);
 		});
 
+		it.each(['SuspendDisabled', 'SuspendLocationUnusable'])('asks only whether to exit anyway when the supervisor can\'t suspend (%s)', async name => {
+			const error = Object.assign(new Error('The supervisor can\'t save sessions.'), { name });
+			ctx.instantiationService.stub(IRuntimeSuspendStoreService, {
+				listSuspendedSessions: async () => [],
+				getStoreInfo: async () => { throw error; },
+			});
+			showSimplePrompt.mockResolvedValue(true);
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			await startUsedConsole();
+
+			expect(await close()).toBe(false);
+
+			expect(showSimplePrompt.mock.calls[0][1]).toBe('The supervisor can\'t save sessions. If you exit, the data in your sessions will be lost, and they will start fresh next time. Exit anyway?');
+			expect(showPrompt).not.toHaveBeenCalled();
+			expect(executeCommand).toHaveBeenCalledWith('positron.supervisor.setShutdownAction', 'exit');
+			expect(persistedSessionIds()).toEqual([]);
+		});
+
 		describe('when the sessions don\'t fit in the space left', () => {
 			beforeEach(() => {
 				ctx.instantiationService.stub(IRuntimeSuspendStoreService, {

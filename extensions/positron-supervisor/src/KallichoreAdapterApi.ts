@@ -10,7 +10,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { BlockedAction, ClientHeartbeat, DefaultApi, ServerConfiguration, ServerStatus, Status } from './kcclient/api';
 import { PositronSupervisorApi, JupyterKernelExtra, JupyterKernelSpec, JupyterLanguageRuntimeSession } from './positron-supervisor';
-import { DisconnectedEvent, DisconnectReason, isSuspendedHere, KallichoreSession } from './KallichoreSession';
+import { DisconnectedEvent, DisconnectReason, isSuspendedHere, KallichoreSession, suspendRequestError } from './KallichoreSession';
 import { KallichoreSuspendStore } from './KallichoreSuspendStore';
 import { expandPath, RelocateChoice, SuspendLocation } from './suspendLocation';
 import { Barrier, PromiseHandles, withTimeout } from './async';
@@ -766,9 +766,6 @@ export class KCApi implements PositronSupervisorApi {
 		// Let sessions be suspended to a store on disk
 		if (config.get<boolean>('suspend.enabled', true)) {
 			const suspendDir = await this._suspendLocation.prepareStart();
-			// Kallichore refuses a store that others can read, and creates it
-			// with mode 0700 when it is missing, so only the parent is made here.
-			await fs.promises.mkdir(path.dirname(suspendDir), { recursive: true });
 			shellArgs.push('--suspend-dir', suspendDir, '--suspend-max-size', this.suspendMaxBytes().toString(),
 				'--shutdown-action', this.serverShutdownAction(),
 				'--no-client-grace', policy.no_client_grace_seconds.toString(),
@@ -1122,6 +1119,8 @@ export class KCApi implements PositronSupervisorApi {
 		// identity checks (e.g. in testServerExited) can read the server_id.
 		this.refreshServerState(state);
 
+		this.checkSuspendStore();
+
 		// Save the server state for reconnect if enabled
 		if (this._reconnect) {
 			await this.saveServerState(state);
@@ -1276,7 +1275,9 @@ export class KCApi implements PositronSupervisorApi {
 		const file = 'suspend-location.json';
 		const location = new SuspendLocation(path.join(storage.fsPath, file), {
 			configured: () => vscode.workspace.getConfiguration('kernelSupervisor').get<string>('suspend.location', '').trim(),
-			resolve: value => value ? expandPath(value) : path.join(storage.fsPath, 'suspended-sessions'),
+			// Kallichore refuses a store that others can read, so it gets a
+			// folder of its own, which it creates with mode 0700.
+			resolve: value => path.join(value ? expandPath(value) : storage.fsPath, 'suspended-sessions'),
 			offerApply: async () => {
 				const apply = vscode.l10n.t('Apply');
 				return await vscode.window.showInformationMessage(
@@ -1285,7 +1286,10 @@ export class KCApi implements PositronSupervisorApi {
 			chooseRelocation: (count, from, to) => this.chooseRelocation(count, from, to),
 			switchTo: dir => this.switchSuspendDir(dir),
 			reportRelocated: (choice, failed, count, from, to) => this.reportRelocated(choice, failed, count, from, to),
-			onDidSwitch: () => this._suspendStore.notifyChanged(),
+			onDidSwitch: () => {
+				this._suspendStore.notifyChanged();
+				this.offerRestartForSuspendLocation();
+			},
 			log: message => this.log(message),
 		});
 
@@ -1313,7 +1317,6 @@ export class KCApi implements PositronSupervisorApi {
 			return true;
 		}
 		try {
-			await fs.promises.mkdir(path.dirname(dir), { recursive: true });
 			await this._api.api.setServerConfiguration({ suspend_dir: dir });
 			// The server forgets suspended sessions that are not in the new
 			// folder. Disconnect from them, so that resuming one connects to
@@ -1334,6 +1337,48 @@ export class KCApi implements PositronSupervisorApi {
 			vscode.window.showWarningMessage(vscode.l10n.t(
 				'The kernel supervisor could not switch to the suspend location {0}: {1}', dir, message));
 			return false;
+		}
+	}
+
+	/**
+	 * The error the server gives for its suspend folder, if suspend is turned
+	 * on in the settings but off in the server.
+	 */
+	private async suspendStoreError(): Promise<Error | undefined> {
+		if (!this._started.isOpen() ||
+			!vscode.workspace.getConfiguration('kernelSupervisor').get<boolean>('suspend.enabled', true)) {
+			return undefined;
+		}
+		try {
+			await this._api.api.getSuspendStore();
+			return undefined;
+		} catch (err) {
+			const error = suspendRequestError(err);
+			return ['SuspendDisabled', 'SuspendLocationUnusable'].includes(error.name) ? error : undefined;
+		}
+	}
+
+	/** Warns the user if the server could not open its suspend folder. */
+	private async checkSuspendStore(): Promise<void> {
+		const error = await this.suspendStoreError();
+		if (error?.name !== 'SuspendLocationUnusable') {
+			return;
+		}
+		const openSettings = vscode.l10n.t('Open Settings');
+		if (await vscode.window.showWarningMessage(error.message, openSettings) === openSettings) {
+			await vscode.commands.executeCommand('workbench.action.openSettings', '@id:kernelSupervisor.suspend.location');
+		}
+	}
+
+	/** Offers a restart if the server needs one to use a new suspend location. */
+	private async offerRestartForSuspendLocation(): Promise<void> {
+		if (!await this.suspendStoreError()) {
+			return;
+		}
+		const restart = vscode.l10n.t('Restart Supervisor');
+		if (await vscode.window.showInformationMessage(
+			vscode.l10n.t('Restart the supervisor to use the new location for suspended sessions.'), restart) === restart) {
+			await this.restartSupervisor();
 		}
 	}
 
@@ -1490,6 +1535,7 @@ export class KCApi implements PositronSupervisorApi {
 		// So may the suspend location; web servers are configured by their host
 		if (vscode.env.uiKind !== vscode.UIKind.Web) {
 			await this.switchSuspendDir(await this._suspendLocation.currentDir());
+			this.checkSuspendStore();
 		}
 
 		await KallichoreInstances.recordSupervisor(this.getWorkspaceName(), serverState);

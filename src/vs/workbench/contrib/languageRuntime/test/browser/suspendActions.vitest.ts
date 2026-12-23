@@ -44,6 +44,35 @@ describe('Suspend actions', () => {
 	});
 });
 
+describe('Suspend actions, with a suspend location that can\'t be used', () => {
+	const error = Object.assign(new Error('The supervisor can\'t save sessions: cannot use /x.'), { name: 'SuspendLocationUnusable' });
+	const notify = vi.fn();
+	const openSettings = vi.fn(async () => undefined);
+	const ctx = createLightTestContainer()
+		.stub(IRuntimeSessionService, {
+			foregroundSession: stubInterface<ILanguageRuntimeSession>({
+				sessionId: 'r-1',
+				getRuntimeState: () => RuntimeState.Idle,
+				dynState: stubInterface<ILanguageRuntimeSession['dynState']>({ sessionName: 'R 4.5' }),
+				checkSuspend: vi.fn(async () => { throw error; }),
+			}),
+		})
+		.stub(IPreferencesService, { openSettings })
+		.stub(INotificationService, { notify })
+		.build();
+
+	it('offers only to open the location setting', async () => {
+		await ctx.instantiationService.invokeFunction(accessor =>
+			CommandsRegistry.getCommand('workbench.action.language.runtime.suspendActiveSession')!.handler(accessor));
+
+		const notification: INotification = notify.mock.calls[0][0];
+		expect(notification.message).toBe(error.message);
+		expect(notification.actions!.primary!.map(action => action.label)).toEqual(['Open Settings']);
+		await notification.actions!.primary![0].run();
+		expect(openSettings).toHaveBeenCalledWith({ query: '@id:kernelSupervisor.suspend.location' });
+	});
+});
+
 describe('Suspend actions, without space for the session', () => {
 	const notify = vi.fn();
 	const ctx = createLightTestContainer()

@@ -3501,9 +3501,8 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	 * When the window closes or loads another workspace with session data in
 	 * memory and the `kernelSupervisor.shutdownAction` setting is `ask`, asks
 	 * whether to save the sessions for next time. If the user asks not to be asked again, the
-	 * answer is recorded in the setting. When the sessions don't fit in the
-	 * space left for suspended sessions, asks only whether to go on anyway:
-	 * the supervisor then stops the sessions.
+	 * answer is recorded in the setting. When the sessions can't be saved, asks
+	 * only whether to go on anyway: the supervisor then stops the sessions.
 	 *
 	 * @returns The shutdown action for this close, or undefined if the user
 	 *   cancelled the close.
@@ -3523,14 +3522,14 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 			return 'exit';
 		}
 
-		const shortfall = await this.describeSuspendShortfall(sessions);
-		if (shortfall) {
+		const obstacle = await this.describeSuspendObstacle(sessions);
+		if (obstacle) {
 			const switching = reason === ShutdownReason.LOAD;
 			const exit = await this._positronModalDialogsService.showSimpleModalDialogPrompt(
 				nls.localize('positron.saveSessions.noSpaceTitle', "Your sessions can't be saved"),
 				switching ?
-					nls.localize('positron.saveSessions.noSpaceSwitchMessage', "{0} If you continue, the data in your sessions will be lost, and they will start fresh next time. Continue anyway?", shortfall) :
-					nls.localize('positron.saveSessions.noSpaceMessage', "{0} If you exit, the data in your sessions will be lost, and they will start fresh next time. Exit anyway?", shortfall),
+					nls.localize('positron.saveSessions.noSpaceSwitchMessage', "{0} If you continue, the data in your sessions will be lost, and they will start fresh next time. Continue anyway?", obstacle) :
+					nls.localize('positron.saveSessions.noSpaceMessage', "{0} If you exit, the data in your sessions will be lost, and they will start fresh next time. Exit anyway?", obstacle),
 				switching ?
 					nls.localize('positron.saveSessions.continueAnyway', "Continue Anyway") :
 					nls.localize('positron.saveSessions.exitAnyway', "Exit Anyway"),
@@ -3578,11 +3577,11 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	}
 
 	/**
-	 * When the sessions won't fit in the space left for suspended sessions,
-	 * describes the space they need and the space left. Undefined if they fit,
-	 * or the space or their size can't be found out in time.
+	 * Describes why the sessions can't be saved: the supervisor can't suspend,
+	 * or they won't fit in the space left for suspended sessions. Undefined if
+	 * they can be, or that can't be found out in time.
 	 */
-	private async describeSuspendShortfall(sessions: ILanguageRuntimeSession[]): Promise<string | undefined> {
+	private async describeSuspendObstacle(sessions: ILanguageRuntimeSession[]): Promise<string | undefined> {
 		try {
 			const result = await raceTimeout(Promise.all([
 				this._suspendStoreService.getStoreInfo(),
@@ -3602,6 +3601,9 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 					formatSize(needed), describeSuspendStoreSpace(info, space)) :
 				undefined;
 		} catch (err) {
+			if (err instanceof Error && (err.name === 'SuspendDisabled' || err.name === 'SuspendLocationUnusable')) {
+				return err.message;
+			}
 			this._logService.warn(`[Runtime startup] Could not check the space to save sessions: ${err}`);
 			return undefined;
 		}

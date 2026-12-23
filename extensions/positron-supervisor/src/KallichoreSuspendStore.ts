@@ -6,7 +6,7 @@
 import * as vscode from 'vscode';
 import * as positron from 'positron';
 import { ActiveSession, DefaultApi, Status } from './kcclient/api';
-import { instanceId, isSuspendedHere, workspaceKey } from './KallichoreSession';
+import { instanceId, isSuspendedHere, suspendRequestError, workspaceKey } from './KallichoreSession';
 
 /** What `KallichoreSession.create()` stores in a session's `client_metadata`. */
 interface ClientMetadata {
@@ -35,7 +35,9 @@ export class KallichoreSuspendStore implements positron.SuspendStoreProvider {
 
 	async getStoreInfo(): Promise<positron.SuspendStoreInfo> {
 		await this.ensureStarted();
-		const store = (await this.api().getSuspendStore()).data;
+		const { data: store } = await this.api().getSuspendStore().catch(err => {
+			throw suspendRequestError(err);
+		});
 		return {
 			usedBytes: store.used_bytes,
 			maxBytes: store.max_bytes,

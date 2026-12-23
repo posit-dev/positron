@@ -122,14 +122,18 @@ function unserializableError(blockers: Blocker[]): Error | undefined {
 }
 
 /**
- * The error for a failed suspend request. A supervisor started without suspend
- * gives an error named `SuspendDisabled`, which Positron offers to fix by
- * restarting the supervisor.
+ * The error for a failed suspend request. Positron tells these apart by name:
+ * `SuspendLocationUnusable` when the supervisor can't use its suspend folder,
+ * and `SuspendDisabled` when it was started without suspend, which a restart
+ * fixes.
  */
-function suspendRequestError(err: unknown): Error {
+export function suspendRequestError(err: unknown): Error {
 	if (isAxiosError(err) && err.response?.data?.code === 'suspend_disabled') {
-		const error = new Error(vscode.l10n.t('Suspend is turned on, but the supervisor was started without it. Restart the supervisor to use it.'));
-		error.name = 'SuspendDisabled';
+		const reason = err.response.data.details;
+		const error = new Error(reason ?
+			vscode.l10n.t('The supervisor can\'t save sessions: {0}. Change the suspend location in Settings, then restart the supervisor.', reason) :
+			vscode.l10n.t('Suspend is turned on, but the supervisor was started without it. Restart the supervisor to use it.'));
+		error.name = reason ? 'SuspendLocationUnusable' : 'SuspendDisabled';
 		return error;
 	}
 	return new Error(summarizeError(err));

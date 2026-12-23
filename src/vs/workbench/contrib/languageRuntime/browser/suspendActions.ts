@@ -99,23 +99,37 @@ function getServices(accessor: ServicesAccessor): ISuspendServices {
 }
 
 /**
- * Shows a suspend or resume error with the given action, or else a link to the
- * supervisor log, or, when the supervisor was started without suspend, a way
- * to restart it.
+ * The action that helps with a suspend or resume error: restarting a
+ * supervisor started without suspend, changing a suspend location that can't
+ * be used, or else reading the supervisor log.
  */
-function showError({ notificationService, commandService }: ISuspendServices, message: string, err?: unknown, primary?: IAction) {
-	const action = primary ?? (err instanceof Error && err.name === 'SuspendDisabled' ?
-		toAction({
-			id: 'positron.suspend.restartSupervisor',
-			label: localize('positron.suspend.restartSupervisor', "Restart Supervisor"),
-			run: () => commandService.executeCommand('positron.supervisor.restartSupervisor')
-		}) :
-		toAction({
-			id: 'positron.suspend.showSupervisorLog',
-			label: localize('positron.suspend.showSupervisorLog', "Show Supervisor Log"),
-			run: () => commandService.executeCommand('positron.supervisor.showKernelSupervisorLog')
-		}));
-	notificationService.notify({ severity: Severity.Error, message, actions: { primary: [action] } });
+function errorAction({ commandService, preferencesService }: ISuspendServices, err: unknown): IAction {
+	switch (err instanceof Error ? err.name : undefined) {
+		case 'SuspendDisabled':
+			return toAction({
+				id: 'positron.suspend.restartSupervisor',
+				label: localize('positron.suspend.restartSupervisor', "Restart Supervisor"),
+				run: () => commandService.executeCommand('positron.supervisor.restartSupervisor')
+			});
+		case 'SuspendLocationUnusable':
+			return toAction({
+				id: 'positron.suspend.openLocationSetting',
+				label: localize('positron.suspend.openLocationSetting', "Open Settings"),
+				run: () => preferencesService.openSettings({ query: '@id:kernelSupervisor.suspend.location' })
+			});
+		default:
+			return toAction({
+				id: 'positron.suspend.showSupervisorLog',
+				label: localize('positron.suspend.showSupervisorLog', "Show Supervisor Log"),
+				run: () => commandService.executeCommand('positron.supervisor.showKernelSupervisorLog')
+			});
+	}
+}
+
+/** Shows a suspend or resume error with the given action, or else the one that helps with it. */
+function showError(services: ISuspendServices, message: string, err?: unknown, primary?: IAction) {
+	const action = primary ?? errorAction(services, err);
+	services.notificationService.notify({ severity: Severity.Error, message, actions: { primary: [action] } });
 }
 
 /**
