@@ -896,8 +896,10 @@ def _handle_completion(
     if not in_string_content and text_before_cursor.endswith(("'", '"')):
         return None
 
+    in_attribute_position = _RE_ATTRIBUTE_POSITION.search(text_before_cursor) is not None
+
     # Check for parameter completion first (e.g., inside a function call like "f(")
-    if "(" in text_before_cursor and not in_string_content:
+    if "(" in text_before_cursor and not in_string_content and not in_attribute_position:
         param_items, inside_function_call = _get_parameter_completions(server, text_before_cursor)
         if param_items:
             items.extend(param_items)
@@ -959,7 +961,7 @@ def _handle_completion(
                 _set_completion_priority(path_items)
                 return types.CompletionList(is_incomplete=False, items=path_items)
     elif not subscript_match:
-        if _RE_ATTRIBUTE_POSITION.search(text_before_cursor):
+        if in_attribute_position:
             items.extend(_get_attribute_completions(server, text_before_cursor))
         elif trimmed_line.startswith((_LINE_MAGIC_PREFIX, _CELL_MAGIC_PREFIX)):
             # Magic command completion only
@@ -1685,11 +1687,14 @@ def _scan_string_char(text: str, pos: int, string: _OpenString, stack: list[_Ope
 
 def _scan_format_spec_char(text: str, pos: int, stack: list[_OpenContext]) -> int:
     """Handle a delimiter at `pos` in a format spec. Returns the next position to scan."""
-    string = stack[-2]
-    assert isinstance(string, _OpenString)
-    if text.startswith(string.quote, pos):
-        del stack[-2:]
-        return pos + len(string.quote)
+    # Format specs can be nested, like `f"{x:{width:03}}"`, so the string can be further down
+    for i in range(len(stack) - 1, -1, -1):
+        context = stack[i]
+        if isinstance(context, _OpenString):
+            if text.startswith(context.quote, pos):
+                del stack[i:]
+                return pos + len(context.quote)
+            break
     if text[pos] == "{":
         stack.append(_Nesting.FIELD)
     elif text[pos] == "}":

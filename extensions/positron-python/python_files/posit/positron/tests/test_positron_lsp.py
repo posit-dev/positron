@@ -1350,6 +1350,7 @@ class TestCompletions:
             pytest.param('x = "a\\\r\nd', None, set(), id="crlf_continuation"),
             pytest.param('f"{1:d', None, set(), id="format_spec"),
             pytest.param('f"{1:{2}d', None, set(), id="format_spec_after_nested_field"),
+            pytest.param('f"{1:{2:03}d', None, set(), id="format_spec_after_nested_format_spec"),
         ],
     )
     def test_no_names_in_string(
@@ -1386,6 +1387,8 @@ class TestCompletions:
             pytest.param('x = f"""\n{1:%b \'%y}\n"""\nd', id="after_format_spec_quote"),
             pytest.param('print(f"{1:\'>10}", d', id="after_format_spec_quote_same_line"),
             pytest.param('f"{1:{d', id="format_spec_nested_field"),
+            pytest.param('f"{1:{2:03}}" + d', id="after_nested_format_spec"),
+            pytest.param('f"{1:{2:03" + d', id="after_unclosed_nested_format_spec"),
             pytest.param('f"{[1][0:d', id="fstring_slice"),
             pytest.param('f"{(lambda: d', id="fstring_lambda"),
             pytest.param('f"{ {1: d', id="fstring_dict"),
@@ -1433,6 +1436,12 @@ class TestCompletions:
         server = create_test_server({"df": pd.DataFrame({"a": []})})
         text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
         assert self._completions(server, text_document) == []
+
+    def test_no_parameters_after_attribute_dot(self) -> None:
+        """Test that a call's parameters aren't offered as attributes of an argument."""
+        server = create_test_server({"func": lambda arg: arg, "obj": _ObjectWithProperty()})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, "func(obj.")
+        assert [c.label for c in self._completions(server, text_document)] == ["prop"]
 
     def test_names_in_fstring_field_after_emoji(self) -> None:
         """Test that an emoji, which the client counts as two characters, doesn't shift the cursor."""
