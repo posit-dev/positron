@@ -5,12 +5,22 @@
 
 import * as positron from 'positron';
 import * as vscode from 'vscode';
+import { raceCancellationError } from '../../chat/utils';
 import { IProcessServiceFactory } from '../../common/process/types';
 import { ITerminalServiceFactory } from '../../common/terminal/types';
 import { IComponentAdapter, ICondaService } from '../../interpreter/contracts';
 import { IServiceContainer } from '../../ioc/types';
+import { traceWarn } from '../../logging';
 import { IPackageManager, MessageEmitter, PackageSession } from './types';
 import { classifyPackages, KernelPackageEntry } from './bundledPackages';
+import { CondaChannels, condaPackageExists, parseCondaChannels } from './condaPackageLookup';
+import { IMPORT_TO_CONDA_PACKAGE } from '../pythonImportAliases';
+
+/**
+ * How long the configured channels stay fresh. Short, because users add a
+ * channel when they are about to install something from it.
+ */
+const CHANNELS_TTL_MS = 5 * 60 * 1000;
 
 /** Package info returned by `conda search --json` */
 interface CondaPackageInfo {
@@ -19,6 +29,9 @@ interface CondaPackageInfo {
 }
 
 type CondaSearchResult = Record<string, CondaPackageInfo[]>;
+
+/** Errors that `conda search` reports when no packages match. The second name is from conda 26.3.0 and later. */
+const NO_MATCH_EXCEPTIONS = ['PackagesNotFoundError', 'PackagesNotFoundInChannelsError'];
 
 /**
  * Parse and validate conda search JSON output.
@@ -29,6 +42,15 @@ function parseCondaSearchResult(jsonString: string): CondaSearchResult {
 
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
         throw new Error('Expected conda search result to be an object');
+    }
+
+    // On failure, conda prints an error object instead of the search result.
+    const { exception_name: exceptionName, error } = parsed as Record<string, unknown>;
+    if (typeof exceptionName === 'string') {
+        if (NO_MATCH_EXCEPTIONS.includes(exceptionName)) {
+            return {};
+        }
+        throw new Error(`conda search failed: ${typeof error === 'string' ? error : exceptionName}`);
     }
 
     const result: CondaSearchResult = {};
@@ -43,6 +65,11 @@ function parseCondaSearchResult(jsonString: string): CondaSearchResult {
             const { version, timestamp } = pkg as Record<string, unknown>;
             if (typeof version !== 'string') {
                 throw new Error(`Expected version at ${name}[${index}] to be a string`);
+            }
+            // Some old builds (for example on conda-forge) have no timestamp.
+            // Use 0 so that they sort as the oldest builds.
+            if (timestamp === undefined) {
+                return { version, timestamp: 0 };
             }
             if (typeof timestamp !== 'number') {
                 throw new Error(`Expected timestamp at ${name}[${index}] to be a number`);
@@ -61,6 +88,14 @@ function parseCondaSearchResult(jsonString: string): CondaSearchResult {
  * Runs conda commands in the terminal and streams output to the user.
  */
 export class CondaPackageManager implements IPackageManager {
+    readonly importAliases = IMPORT_TO_CONDA_PACKAGE;
+
+    /** The configured channels, kept so that package lookups rarely run conda. */
+    private _channels?: { value: Promise<CondaChannels>; readAt: number };
+
+    /** Whether a failed package lookup was logged. Lookups run as the user types, so one log line is enough. */
+    private _loggedLookupFailure = false;
+
     constructor(
         private readonly _pythonPath: string,
         _messageEmitter: MessageEmitter,
@@ -151,31 +186,20 @@ export class CondaPackageManager implements IPackageManager {
             throw new vscode.CancellationError();
         }
 
-        await this._ensureConda();
+        // Use wildcard pattern for partial matching
+        const json = await this._searchConda(`*${query}*`, token);
 
-        try {
-            // Use wildcard pattern for partial matching
-            const result = await this._executeCondaWithOutput(['search', `*${query}*`, '--json'], token);
-            const json = parseCondaSearchResult(result);
-
-            // Return unique package names with the latest version (sorted by timestamp)
-            return Object.keys(json).map((name) => {
-                const versions = json[name];
-                const latest = versions.reduce((a, b) => (a.timestamp > b.timestamp ? a : b));
-                return {
-                    id: name,
-                    name: name,
-                    displayName: name,
-                    version: latest.version,
-                };
-            });
-        } catch (e) {
-            if (e instanceof vscode.CancellationError) {
-                throw e;
-            }
-            // Return empty array if search fails (e.g., no matches)
-            return [];
-        }
+        // Return unique package names with the latest version (sorted by timestamp)
+        return Object.keys(json).map((name) => {
+            const versions = json[name];
+            const latest = versions.reduce((a, b) => (a.timestamp > b.timestamp ? a : b));
+            return {
+                id: name,
+                name: name,
+                displayName: name,
+                version: latest.version,
+            };
+        });
     }
 
     async searchPackageVersions(name: string, token?: vscode.CancellationToken): Promise<string[]> {
@@ -183,33 +207,91 @@ export class CondaPackageManager implements IPackageManager {
             throw new vscode.CancellationError();
         }
 
-        await this._ensureConda();
+        const json = await this._searchConda(name, token);
 
-        try {
-            const result = await this._executeCondaWithOutput(['search', name, '--json'], token);
-            const json = parseCondaSearchResult(result);
-
-            // Get all unique versions for this package
-            const packageInfo = json[name];
-            if (!packageInfo) {
-                return [];
-            }
-
-            // Sort by timestamp descending and extract unique versions
-            const sorted = [...packageInfo].sort((a, b) => b.timestamp - a.timestamp);
-            const versions = [...new Set(sorted.map((p) => p.version))];
-            return versions;
-        } catch (e) {
-            if (e instanceof vscode.CancellationError) {
-                throw e;
-            }
+        // Get all unique versions for this package
+        const packageInfo = json[name];
+        if (!packageInfo) {
             return [];
         }
+
+        // Sort by timestamp descending and extract unique versions
+        const sorted = [...packageInfo].sort((a, b) => b.timestamp - a.timestamp);
+        const versions = [...new Set(sorted.map((p) => p.version))];
+        return versions;
+    }
+
+    async resolvePackageName(name: string, token?: vscode.CancellationToken): Promise<string | undefined> {
+        if (token?.isCancellationRequested) {
+            throw new vscode.CancellationError();
+        }
+        const lookup = this._lookUpPackageName(name);
+        // Cancelling stops the wait, not the requests: other callers share them,
+        // and the answers are cached for the next check.
+        return token ? raceCancellationError(lookup, token) : lookup;
     }
 
     // =========================================================================
     // Private helper methods
     // =========================================================================
+
+    private async _lookUpPackageName(name: string): Promise<string | undefined> {
+        // Conda treats `-` and `_` as different, and callers pass the `-` spelling.
+        const lowercase = name.toLowerCase();
+        const spellings = [...new Set([lowercase, lowercase.replace(/-/g, '_')])];
+        try {
+            const channels = await this._getChannels();
+            const lookups = await Promise.allSettled(
+                spellings.map((spelling) => condaPackageExists(spelling, channels)),
+            );
+            const found = lookups.findIndex((lookup) => lookup.status === 'fulfilled' && lookup.value);
+            if (found >= 0) {
+                return spellings[found];
+            }
+            // Without a match, one failed lookup makes the answer unknown.
+            const failed = lookups.find((lookup): lookup is PromiseRejectedResult => lookup.status === 'rejected');
+            if (failed) {
+                throw failed.reason;
+            }
+            return undefined;
+        } catch (e) {
+            if (!this._loggedLookupFailure) {
+                this._loggedLookupFailure = true;
+                traceWarn(
+                    'Could not look up a conda package, so Positron may not offer to install missing packages.',
+                    e,
+                );
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Get the configured channels. Reading them runs `conda info`, so the result
+     * is kept for a few minutes. A failure is not kept.
+     */
+    private _getChannels(): Promise<CondaChannels> {
+        if (this._channels && Date.now() - this._channels.readAt < CHANNELS_TTL_MS) {
+            return this._channels.value;
+        }
+        const value = this._readChannels();
+        const entry = { value, readAt: Date.now() };
+        this._channels = entry;
+        value.catch(() => {
+            if (this._channels === entry) {
+                this._channels = undefined;
+            }
+        });
+        return value;
+    }
+
+    private async _readChannels(): Promise<CondaChannels> {
+        const info = await this._serviceContainer.get<ICondaService>(ICondaService).getCondaInfo();
+        if (!info?.channels) {
+            throw new Error('Could not determine the configured conda channels.');
+        }
+        return parseCondaChannels(info.channels);
+    }
 
     /**
      * Ensure conda is available, throwing an error if not.
@@ -279,6 +361,26 @@ export class CondaPackageManager implements IPackageManager {
             await terminalService.sendCommand(condaFile, args, token);
         } finally {
             disposable?.dispose();
+        }
+    }
+
+    /**
+     * Run `conda search` and parse its output. A search with no matches gives an
+     * empty result. Any other failure (such as a connection error, or conda not being
+     * available) is logged and thrown.
+     */
+    private async _searchConda(pattern: string, token?: vscode.CancellationToken): Promise<CondaSearchResult> {
+        try {
+            await this._ensureConda();
+            const output = await this._executeCondaWithOutput(['search', pattern, '--json'], token);
+            return parseCondaSearchResult(output);
+        } catch (e) {
+            // Cancellation kills conda, which leaves empty or partial output that does not parse.
+            if (token?.isCancellationRequested) {
+                throw new vscode.CancellationError();
+            }
+            traceWarn(`conda search for "${pattern}" failed: ${e}`);
+            throw e;
         }
     }
 
