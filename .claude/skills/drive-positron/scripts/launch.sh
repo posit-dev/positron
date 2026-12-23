@@ -19,7 +19,7 @@
 #             [--reuse-profile <run dir>]
 #             [--clone-extensions] [--full] [--no-default-app-args]
 #             [--keep-first-run-prompts] [--keep-dev-reload-key] [--no-pyrefly]
-#             [--workspace-trust]
+#             [--workspace-trust] [--show-window]
 #             [--pass-env <NAME>]...
 #             [-- <extra code.sh args>]
 #   launch.sh -- --folder-uri file:///private/tmp/ws --log debug
@@ -170,6 +170,12 @@
 #                       Python files hover, completions, outline and diagnostics,
 #                       through the same `extensions.allowed` entry the e2e tests
 #                       use. Default: leave it on, as users have it.
+#   --show-window       Show the window. On macOS, launch.sh hides it by default so
+#                       that it does not take focus from whoever is using the
+#                       machine: a source build gets --hidden-window, and
+#                       --web's browser gets --headless=new. An --app build
+#                       always shows its window. Windows and Linux show it
+#                       unless you pass that argument after the `--`.
 #   --reuse-profile <run dir>
 #                       Start on a stopped run's own profile, everything it
 #                       wrote kept (workspace storage, extensions installed,
@@ -440,6 +446,8 @@ if [[ "$(uname -s)" == Linux ]]; then
 	AUTOMATION_ARGS+=(--password-store=basic)
 fi
 WORKSPACE_TRUST=0
+SHOW_WINDOW=0
+[[ "$(uname -s)" == Darwin ]] || SHOW_WINDOW=1
 
 # Takes --disable-workspace-trust out of AUTOMATION_ARGS, for --workspace-trust.
 keep_workspace_trust() {
@@ -466,6 +474,7 @@ while [[ $# -gt 0 ]]; do
 		--keep-first-run-prompts) FIRST_RUN_PROMPTS=1; shift ;;
 		--keep-dev-reload-key) DEV_RELOAD_KEY=1; shift ;;
 		--workspace-trust) WORKSPACE_TRUST=1; shift ;;
+		--show-window) SHOW_WINDOW=1; shift ;;
 		--no-pyrefly) NO_PYREFLY=1; shift ;;
 		--pass-env) [[ -n "${2-}" ]] || usage_error "$1 needs a value"; PASS_ENV+=(--keep "$2"); shift 2 ;;
 		--reuse-profile) REUSE="${2-}"; shift 2 || usage_error "$1 needs a value" ;;
@@ -822,6 +831,9 @@ ARGS=(
 	"--inspect=$MAIN_PORT"
 	"--inspect-agenthost=$AGENTHOST_PORT"
 )
+if [[ "$SHOW_WINDOW" == "0" && -z "$APP" ]]; then
+	ARGS+=("--hidden-window")
+fi
 if [[ "$AGENTS" == "1" ]]; then
 	ARGS=("--agents" "${ARGS[@]}")
 fi
@@ -962,6 +974,7 @@ if [[ "$WEB" == "1" ]]; then
 		const allow = { [`${origin},*`]: { setting: 1 } };
 		require("fs").writeFileSync(file, JSON.stringify({ profile: { content_settings: { exceptions: { clipboard: allow } } } }));
 	' "$RUN_DIR/browser/Default/Preferences" "http://127.0.0.1:$SERVER_PORT"
+	[[ "$SHOW_WINDOW" == "0" ]] && BROWSER_ARGS=(--headless=new ${BROWSER_ARGS[@]+"${BROWSER_ARGS[@]}"})
 	# The same switches as the desktop app's: a covered window keeps painting.
 	nohup env ${UNSET_ARGS[@]+"${UNSET_ARGS[@]}"} "$BROWSER" --user-data-dir="$RUN_DIR/browser" --remote-debugging-port="$CDP_PORT" \
 		--no-first-run --no-default-browser-check --disable-popup-blocking --password-store=basic --use-mock-keychain \

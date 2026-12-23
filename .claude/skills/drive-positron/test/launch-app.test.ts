@@ -9,7 +9,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -71,6 +71,29 @@ test('--app passes the profile, ports and logsPath', { skip }, () => {
 	assert.ok(args.includes(`--remote-debugging-port=${json.cdpPort}`), args.join(' '));
 	assert.ok(args.includes(`--logsPath=${json.runDir}/logs`), args.join(' '));
 	assert.ok(args.includes('--log') && args.includes('debug'), args.join(' '));
+});
+
+test('--app does not pass --hidden-window, which a packaged build ignores', { skip }, () => {
+	assert.ok(json, String(run?.stderr));
+	assert.ok(!readFileSync(argsFile, 'utf8').split('\0').includes('--hidden-window'));
+});
+
+test('a source build is hidden on macOS only, and --show-window shows it', { skip }, () => {
+	const repo = join(tmp, 'repo');
+	mkdirSync(join(repo, 'scripts'), { recursive: true });
+	mkdirSync(join(repo, 'build', 'lib'), { recursive: true });
+	writeFileSync(join(repo, 'build', 'lib', 'preLaunch.ts'), '');
+	copyFileSync(stub, join(repo, 'scripts', 'code.sh'));
+	const hidden = (launcherArgs: string[]) => {
+		const r = spawnSync('bash', [launch, '--repo', repo, '--source-user-data-dir', join(tmp, 'seed'), ...launcherArgs], {
+			encoding: 'utf8',
+			env: { ...process.env, STUB_ARGS: join(tmp, 'source-args'), POSITRON_LAUNCH_TMP: join(tmp, 'runs') },
+		});
+		assert.equal(r.status, 0, String(r.stderr));
+		process.kill(JSON.parse(String(r.stdout).trim().split('\n').pop()!).pid);
+		return readFileSync(join(tmp, 'source-args'), 'utf8').split('\0').includes('--hidden-window');
+	};
+	assert.deepEqual([hidden([]), hidden(['--show-window'])], [process.platform === 'darwin', false]);
 });
 
 test('--app skips pre-launch', { skip }, () => {

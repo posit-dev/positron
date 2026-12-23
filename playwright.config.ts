@@ -40,6 +40,10 @@ const insightsReporters: ReporterDescription[] = [
  */
 const projectName = process.env.PW_PROJECT_NAME || 'default';
 
+// Opt-in for local runs: keep test windows from popping up and taking focus.
+// test/e2e/infra/playwrightElectron.ts reads the same variable for the desktop app.
+const hideWindows = process.env.E2E_HIDE_WINDOWS === 'true';
+
 // A project's own testIgnore REPLACES this one rather than merging with it, so any
 // project that declares testIgnore has to spread this back in. #15737 added a
 // memory-spec ignore to e2e-chromium and e2e-server without it, which re-enabled
@@ -135,7 +139,7 @@ export default defineConfig<CustomTestOptions>({
 			],
 			use: {
 				artifactDir: 'e2e-chromium',
-				headless: false,
+				headless: hideWindows,
 				browserName: 'chromium'
 			},
 			grep: /@:web/
@@ -144,7 +148,7 @@ export default defineConfig<CustomTestOptions>({
 			name: 'e2e-firefox',
 			use: {
 				artifactDir: 'e2e-firefox',
-				headless: false,
+				headless: hideWindows,
 				browserName: 'firefox'
 			},
 			grep: /@:cross-browser/
@@ -161,7 +165,7 @@ export default defineConfig<CustomTestOptions>({
 			name: 'e2e-webkit',
 			use: {
 				artifactDir: 'e2e-webkit',
-				headless: false,
+				headless: hideWindows,
 				browserName: 'webkit'
 			},
 			grep: /@:cross-browser/
@@ -170,7 +174,7 @@ export default defineConfig<CustomTestOptions>({
 			name: 'e2e-edge',
 			use: {
 				artifactDir: 'e2e-edge',
-				headless: false,
+				headless: hideWindows,
 				browserName: 'chromium',
 				channel: 'msedge',
 			},
@@ -189,7 +193,7 @@ export default defineConfig<CustomTestOptions>({
 			],
 			use: {
 				artifactDir: 'e2e-server',
-				headless: false,
+				headless: hideWindows,
 				useExternalServer: true,
 				externalServerUrl: 'http://localhost:8080/?tkn=dev-token',
 				browserName: 'chromium'
@@ -213,7 +217,7 @@ export default defineConfig<CustomTestOptions>({
 			],
 			use: {
 				artifactDir: 'e2e-workbench',
-				headless: false,
+				headless: hideWindows,
 				useExternalServer: true,
 				externalServerUrl: 'http://localhost:8787',
 				browserName: 'chromium',
@@ -237,7 +241,7 @@ export default defineConfig<CustomTestOptions>({
 			],
 			use: {
 				artifactDir: 'e2e-connect',
-				headless: false,
+				headless: hideWindows,
 				useExternalServer: false,
 			},
 			// Word-boundary guard: a bare /@:connect/ regex substring-matches
@@ -254,7 +258,7 @@ export default defineConfig<CustomTestOptions>({
 			],
 			use: {
 				artifactDir: 'e2e-remote-ssh',
-				headless: false,
+				headless: hideWindows,
 				useExternalServer: false,
 			},
 			grep: /@:remote-ssh/
@@ -268,7 +272,7 @@ export default defineConfig<CustomTestOptions>({
 			],
 			use: {
 				artifactDir: 'e2e-remote-wsl',
-				headless: false,
+				headless: hideWindows,
 				useExternalServer: false,
 			},
 			grep: /@:remote-wsl/
@@ -282,7 +286,7 @@ export default defineConfig<CustomTestOptions>({
 			],
 			use: {
 				artifactDir: 'e2e-jupyter',
-				headless: false,
+				headless: hideWindows,
 				useExternalServer: true,
 				externalServerUrl: 'http://localhost:8888',
 				browserName: 'chromium',

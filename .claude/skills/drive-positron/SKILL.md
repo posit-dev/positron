@@ -69,6 +69,12 @@ put after it is silently ignored. The header lists both, and the app arguments
 the launcher supplies. Do not opt out of those unless the scenario is what they
 suppress.
 
+On macOS the window is hidden, so that it does not take focus from the user;
+everything here works the same without it. Pass `--show-window` when the user
+wants to watch, or when the scenario is about the native window itself
+(fullscreen, minimize, focus). On Windows and Linux the window shows unless you
+pass `--hidden-window` after the `--`.
+
 The profile is a copy of `$POSITRON_DEV_USER_DATA_DIR` or `~/.positron-dev`,
 or of `--source-user-data-dir`. To avoid reading your own profile, make a
 minimal seed (`mkdir -p /tmp/seed/User` and a `settings.json` in it) and pass
