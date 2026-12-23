@@ -44,6 +44,7 @@ import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { createTestContainer } from '../../../../../test/vitest/positronTestContainer.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
 import { ActionBar } from '../../browser/components/actionBar.js';
+import { RESOURCE_MONITOR_MAX_WIDTH } from '../../browser/components/consoleResourceMonitor.js';
 import { PositronConsoleContextProvider } from '../../browser/positronConsoleContext.js';
 
 describe('ActionBar', () => {
@@ -348,5 +349,26 @@ describe('ActionBar', () => {
 			  ],
 			}
 		`);
+	});
+
+	it('hides the resource monitor while the session is suspended', async () => {
+		vi.spyOn(ctx.get(IResourceUsageHistoryService), 'getHistory').mockResolvedValue([
+			{ cpu_percent: 1, memory_bytes: 1024, thread_count: 1, sampling_period_ms: 1000, timestamp: 0 }
+		]);
+		const instance = addIdleConsoleInstance('monitored');
+		const monitorShown = () => renderedActions.rightActions.some(action => action.maxWidth === RESOURCE_MONITOR_MAX_WIDTH);
+
+		rtl.render(
+			<PositronConsoleContextProvider>
+				<ActionBar reactComponentContainer={container} />
+			</PositronConsoleContextProvider>
+		);
+		await waitFor(() => expect(monitorShown()).toBe(true));
+
+		act(() => instance.setState(PositronConsoleState.Suspended));
+		expect(monitorShown()).toBe(false);
+
+		act(() => instance.setState(PositronConsoleState.Ready));
+		expect(monitorShown()).toBe(true);
 	});
 });

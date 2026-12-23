@@ -487,15 +487,17 @@ export const ActionBar = (props: ActionBarProps) => {
 
 	// Resource monitor. Only relevant when the console tab list, which has its
 	// own monitor on each tab, is hidden, we have resource data, and the
-	// session has not exited. When the setting is enabled the
+	// session is not exited or suspended. When the setting is enabled the
 	// monitor is shown; it grows into the available space and shrinks its
 	// content as the action bar narrows. When the setting is disabled the
 	// monitor is omitted, but the empty space it would occupy still offers a
 	// right-click menu to bring it back (see onEmptySpaceContextMenu below).
+	const suspended = consoleState === PositronConsoleState.Suspended;
 	const resourceMonitorRelevant =
 		!positronConsoleContext.consoleTabListVisible &&
 		resourceUsageHistory.length > 0 &&
-		consoleState !== PositronConsoleState.Exited;
+		consoleState !== PositronConsoleState.Exited &&
+		!suspended;
 	const showResourceMonitorAction = resourceMonitorRelevant && showResourceMonitor;
 	if (showResourceMonitorAction) {
 		rightActions.push({
@@ -513,7 +515,6 @@ export const ActionBar = (props: ActionBarProps) => {
 	// Restart action, with the other session lifecycle actions in its dropdown.
 	const sessionActions = (): IAction[] => {
 		const session = activePositronConsoleInstance?.attachedRuntimeSession;
-		const suspended = consoleState === PositronConsoleState.Suspended;
 		const actions = [
 			toAction({
 				id: 'positron.restartRuntime',

@@ -886,8 +886,12 @@ export class KCApi implements PositronSupervisorApi {
 		const processExited = new Promise<never>((_, reject) => {
 			rejectOnExit = reject;
 		});
+		// A detached start on Windows runs in a PowerShell launcher that exits
+		// once it has launched the server, so its PID says nothing about the
+		// server's health.
+		const pollProcess = !(detached && os.platform() === 'win32');
 		const exitPoller = setInterval(async () => {
-			if (!exited && processId) {
+			if (!exited && pollProcess && processId) {
 				try {
 					process.kill(processId, 0);
 				} catch (err) {
@@ -2388,8 +2392,7 @@ export class KCApi implements PositronSupervisorApi {
 				'workbench.action.language.runtime.resumeSession', sessionId)));
 			vscode.window.showInformationMessage(vscode.l10n.t('Kernel supervisor successfully restarted'));
 		} catch (err) {
-			const message = isAxiosError(err) ? summarizeAxiosError(err) : err;
-			vscode.window.showErrorMessage(vscode.l10n.t('Failed to restart kernel supervisor: {0}', err));
+			vscode.window.showErrorMessage(vscode.l10n.t('Failed to restart kernel supervisor: {0}', summarizeError(err)));
 		}
 	}
 
