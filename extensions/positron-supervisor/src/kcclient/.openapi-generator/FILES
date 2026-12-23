@@ -5,6 +5,7 @@ base.ts
 common.ts
 configuration.ts
 docs/ActiveSession.md
+docs/BlockedAction.md
 docs/Blocker.md
 docs/ClientHeartbeat.md
 docs/ConnectionInfo.md

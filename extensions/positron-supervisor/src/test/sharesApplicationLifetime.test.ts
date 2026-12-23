@@ -5,7 +5,7 @@
 
 import * as assert from 'assert';
 import * as vscode from 'vscode';
-import { isReconnectTarget, sharesApplicationLifetime } from '../KallichoreAdapterApi';
+import { idlePolicy, isReconnectTarget, sharesApplicationLifetime } from '../KallichoreAdapterApi';
 
 suite('sharesApplicationLifetime', () => {
 	test('desktop with immediate shutdown shares the application lifetime', () => {
@@ -64,5 +64,31 @@ suite('isReconnectTarget', () => {
 			isReconnectTarget(vscode.UIKind.Web, 'immediately'),
 			true,
 		);
+	});
+});
+
+suite('idlePolicy', () => {
+	/** The idle shutdown hours, idle suspend seconds and no-client grace seconds. */
+	function policy(shutdownTimeout: string, suspend: boolean, uiKind = vscode.UIKind.Desktop) {
+		const { idle_shutdown_hours, idle_suspend_seconds, no_client_grace_seconds } = idlePolicy(uiKind, shutdownTimeout, suspend);
+		return [idle_shutdown_hours, idle_suspend_seconds, no_client_grace_seconds];
+	}
+
+	test('a server exits without a client only when its sessions need not outlive it', () => {
+		assert.deepStrictEqual({
+			immediately: policy('immediately', true),
+			whenIdle: policy('when idle', true),
+			hoursSuspend: policy('4', true),
+			hoursExit: policy('4', false),
+			indefinitely: policy('indefinitely', true),
+			web: policy('immediately', true, vscode.UIKind.Web),
+		}, {
+			immediately: [1, 0, 30],
+			whenIdle: [0, 0, 30],
+			hoursSuspend: [-1, 14400, 30],
+			hoursExit: [4, 0, 0],
+			indefinitely: [-1, 0, 0],
+			web: [-1, 0, 0],
+		});
 	});
 });

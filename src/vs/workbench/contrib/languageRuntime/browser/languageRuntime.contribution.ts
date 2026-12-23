@@ -8,8 +8,9 @@ import { registerLanguageRuntimeActions } from './languageRuntimeActions.js';
 import { registerLanguageRuntimeActionsForSmokeTests } from './languageRuntimeActionsForSmokeTests.js';
 import { LanguageOrderContribution } from './languageOrderContribution.js';
 import { AutoSuspendContribution } from './autoSuspend.js';
+import { RemoteShutdownTimeoutContribution } from './remoteShutdownTimeout.js';
 import { PositronRuntimeLanguagesContextKeyContribution } from './languageRuntimeContextKeys.js';
-import { IWorkbenchContributionsRegistry, Extensions as WorkbenchExtensions } from '../../../common/contributions.js';
+import { IWorkbenchContributionsRegistry, Extensions as WorkbenchExtensions, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js';
 import './languageRuntimeActions.css';
 import './suspendActions.js';
@@ -38,6 +39,9 @@ Registry.as<IWorkbenchContributionsRegistry>(WorkbenchExtensions.Workbench)
 		LanguageOrderContribution,
 		LifecyclePhase.Restored,
 	);
+
+// Before extensions start, so that they see the default.
+registerWorkbenchContribution2(RemoteShutdownTimeoutContribution.ID, RemoteShutdownTimeoutContribution, WorkbenchPhase.BlockStartup);
 
 // Suspend sessions that have been idle and out of sight for a while.
 Registry.as<IWorkbenchContributionsRegistry>(WorkbenchExtensions.Workbench)

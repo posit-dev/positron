@@ -14,7 +14,9 @@ Name | Type | Description | Notes
 **suspend_dir** | **string** | The directory that holds suspended sessions. Changing it is refused while a session is being suspended or resumed | [optional] [default to undefined]
 **suspend_expire_days** | **number** | Days after which suspended sessions are deleted; 0 means never | [optional] [default to undefined]
 **suspend_unserializable** | [**UnserializableAction**](UnserializableAction.md) |  | [optional] [default to undefined]
-**no_client_grace_seconds** | **number** | With suspend enabled (--suspend-dir): how long the server waits, once no client process is alive and no session is connected, before shutting down as if idle (with its shutdown_action) | [optional] [default to undefined]
+**no_client_grace_seconds** | **number** | With suspend enabled (--suspend-dir): how long the server waits, once no client process is alive and no session is connected, before shutting down as if idle (with its shutdown_action). While idle_suspend_seconds is set, the server also waits until no session is running. 0 means never | [optional] [default to undefined]
+**idle_suspend_seconds** | **number** | With suspend enabled (--suspend-dir): how long a session must be both idle and disconnected before it is suspended. The server keeps running. 0 means never | [optional] [default to undefined]
+**idle_suspend_blocked** | [**BlockedAction**](BlockedAction.md) |  | [optional] [default to undefined]
 
 ## Example
 
@@ -32,6 +34,8 @@ const instance: ServerConfiguration = {
     suspend_expire_days,
     suspend_unserializable,
     no_client_grace_seconds,
+    idle_suspend_seconds,
+    idle_suspend_blocked,
 };
 ```
 

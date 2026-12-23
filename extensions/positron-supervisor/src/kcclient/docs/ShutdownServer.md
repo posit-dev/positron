@@ -6,7 +6,7 @@ A request to shut down the server
 
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
-**suspend** | **boolean** | Suspend running sessions before exiting (best effort, reason &#x60;shutdown&#x60;); false stops them. The server\&#39;s shutdown_action if omitted | [optional] [default to undefined]
+**suspend** | **boolean** | Suspend running sessions before exiting (best effort, reason &#x60;shutdown&#x60;), once busy ones are idle; false stops them. The server\&#39;s shutdown_action if omitted | [optional] [default to undefined]
 
 ## Example
 

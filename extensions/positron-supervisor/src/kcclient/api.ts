@@ -123,6 +123,18 @@ export interface ActiveSession {
 
 
 /**
+ * What to do with an idle, disconnected session that cannot be suspended: `keep` leaves it running and tries again later, `stop` saves what it can, stopping child processes and skipping objects that cannot be saved, and stops the session if it still cannot be suspended
+ */
+
+export const BlockedAction = {
+    Keep: 'keep',
+    Stop: 'stop'
+} as const;
+
+export type BlockedAction = typeof BlockedAction[keyof typeof BlockedAction];
+
+
+/**
  * Something that prevents a session from being suspended
  */
 export interface Blocker {
@@ -701,9 +713,14 @@ export interface ServerConfiguration {
     'suspend_expire_days'?: number;
     'suspend_unserializable'?: UnserializableAction;
     /**
-     * With suspend enabled (--suspend-dir): how long the server waits, once no client process is alive and no session is connected, before shutting down as if idle (with its shutdown_action)
+     * With suspend enabled (--suspend-dir): how long the server waits, once no client process is alive and no session is connected, before shutting down as if idle (with its shutdown_action). While idle_suspend_seconds is set, the server also waits until no session is running. 0 means never
      */
     'no_client_grace_seconds'?: number;
+    /**
+     * With suspend enabled (--suspend-dir): how long a session must be both idle and disconnected before it is suspended. The server keeps running. 0 means never
+     */
+    'idle_suspend_seconds'?: number;
+    'idle_suspend_blocked'?: BlockedAction;
 }
 
 export const ServerConfigurationLogLevelEnum = {
@@ -801,7 +818,7 @@ export type ShutdownAction = typeof ShutdownAction[keyof typeof ShutdownAction];
  */
 export interface ShutdownServer {
     /**
-     * Suspend running sessions before exiting (best effort, reason `shutdown`); false stops them. The server\'s shutdown_action if omitted
+     * Suspend running sessions before exiting (best effort, reason `shutdown`), once busy ones are idle; false stops them. The server\'s shutdown_action if omitted
      */
     'suspend'?: boolean;
 }

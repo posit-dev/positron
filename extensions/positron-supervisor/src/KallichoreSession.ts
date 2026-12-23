@@ -1137,15 +1137,20 @@ export class KallichoreSession implements JupyterLanguageRuntimeSession {
 			throw new Error(data?.error?.message ?? data?.message ?? summarizeError(err));
 		}
 		// After a window reload the session has no websocket yet.
+		let restore = result.restore;
 		if (!this._socket) {
 			await this.connect();
+			// Progress made before the websocket connected was not received. A
+			// session has no restore progress once its restore is complete.
+			const session = (await this._api.getSession(this.metadata.sessionId)).data;
+			restore = session.restore ?? { ...restore, state: 'complete' };
 		}
 		for (const warning of result.warnings ?? []) {
 			this.log(`Resume: ${warning}`, vscode.LogLevel.Warning);
 		}
 		progressListener.dispose();
 		if (!progressReceived) {
-			this._restoreProgress.fire(result.restore as positron.RuntimeRestoreProgress);
+			this._restoreProgress.fire(restore as positron.RuntimeRestoreProgress);
 		}
 		const info = this.runtimeInfoFromKernelInfo(result.kernel_info as KernelInfoReply);
 		this.markReady('resumed');

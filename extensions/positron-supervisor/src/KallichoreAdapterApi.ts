@@ -8,7 +8,7 @@ import * as positron from 'positron';
 import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs';
-import { ClientHeartbeat, DefaultApi, ServerStatus, Status } from './kcclient/api';
+import { BlockedAction, ClientHeartbeat, DefaultApi, ServerConfiguration, ServerStatus, Status } from './kcclient/api';
 import { PositronSupervisorApi, JupyterKernelExtra, JupyterKernelSpec, JupyterLanguageRuntimeSession } from './positron-supervisor';
 import { DisconnectedEvent, DisconnectReason, isSuspendedHere, KallichoreSession } from './KallichoreSession';
 import { KallichoreSuspendStore } from './KallichoreSuspendStore';
@@ -190,6 +190,40 @@ export function isReconnectTarget(
 	// reconnection ('indefinitely' or a fixed number of hours) are reconnect
 	// targets. 'immediately' and 'when idle' are not.
 	return shutdownTimeout !== 'immediately' && shutdownTimeout !== 'when idle';
+}
+
+type IdlePolicy = Required<Pick<ServerConfiguration, 'idle_shutdown_hours' | 'idle_suspend_seconds' | 'no_client_grace_seconds'>>;
+
+/**
+ * What a supervisor server does with idle sessions once no window is connected.
+ *
+ * @param uiKind The UI kind the application is running as.
+ * @param shutdownTimeout The `kernelSupervisor.shutdownTimeout` setting value.
+ * @param suspend Whether the server suspends its sessions, rather than ending them.
+ */
+export function idlePolicy(uiKind: vscode.UIKind, shutdownTimeout: string, suspend: boolean): IdlePolicy {
+	const keepRunning = { idle_shutdown_hours: -1, idle_suspend_seconds: 0, no_client_grace_seconds: 0 };
+	if (uiKind === vscode.UIKind.Web) {
+		return keepRunning;
+	}
+	if (shutdownTimeout === 'immediately') {
+		// The server is told to exit when Positron quits; these stop it if it
+		// is orphaned.
+		return { idle_shutdown_hours: 1, idle_suspend_seconds: 0, no_client_grace_seconds: 30 };
+	}
+	if (shutdownTimeout === 'when idle') {
+		// Zero hours means after 30 seconds
+		return { idle_shutdown_hours: 0, idle_suspend_seconds: 0, no_client_grace_seconds: 30 };
+	}
+	const hours = parseInt(shutdownTimeout, 10);
+	if (isNaN(hours)) {
+		return keepRunning;
+	}
+	// When suspending, the server suspends each session as its time comes, and
+	// exits once none are running.
+	return suspend ?
+		{ idle_shutdown_hours: -1, idle_suspend_seconds: hours * 3600, no_client_grace_seconds: 30 } :
+		{ idle_shutdown_hours: hours, idle_suspend_seconds: 0, no_client_grace_seconds: 0 };
 }
 
 /**
@@ -457,16 +491,15 @@ export class KCApi implements PositronSupervisorApi {
 			return configureAgent(this._context, this._mcp.launch, this._mcp.connection, agentId);
 		}));
 
-		// Listen for changes to the idle shutdown hours config setting; if the
-		// server is running, apply the change immediately
+		// Listen for changes to the settings that decide what happens to idle
+		// sessions; if the server is running, apply the change immediately
 		if (vscode.env.uiKind === vscode.UIKind.Desktop) {
 			const configListener = vscode.workspace.onDidChangeConfiguration(async (event) => {
-				if (event.affectsConfiguration('kernelSupervisor.shutdownTimeout')) {
+				if (event.affectsConfiguration('kernelSupervisor.shutdownTimeout') ||
+					event.affectsConfiguration('kernelSupervisor.shutdownAction') ||
+					event.affectsConfiguration('kernelSupervisor.suspend.blockedSessions')) {
 					if (this._started.isOpen()) {
-						this.log(
-							'Updating server configuration with new shutdown timeout: ' +
-							this.getShutdownHours());
-						this.updateIdleTimeout();
+						this.updateIdlePolicy();
 
 						// The shutdown timeout governs which storage tier holds
 						// the reconnect state (ephemeral vs persistent), so
@@ -725,9 +758,9 @@ export class KCApi implements PositronSupervisorApi {
 		// Set the idle shutdown hours from the configuration. This is used to
 		// determine how long to wait before shutting down the server when
 		// idle.
-		const idleShutdownHours = this.getShutdownHours();
-		if (idleShutdownHours >= 0) {
-			shellArgs.push('--idle-shutdown-hours', idleShutdownHours.toString());
+		const policy = this.idlePolicy();
+		if (policy.idle_shutdown_hours >= 0) {
+			shellArgs.push('--idle-shutdown-hours', policy.idle_shutdown_hours.toString());
 		}
 
 		// Let sessions be suspended to a store on disk
@@ -737,7 +770,10 @@ export class KCApi implements PositronSupervisorApi {
 			// with mode 0700 when it is missing, so only the parent is made here.
 			await fs.promises.mkdir(path.dirname(suspendDir), { recursive: true });
 			shellArgs.push('--suspend-dir', suspendDir, '--suspend-max-size', this.suspendMaxBytes().toString(),
-				'--shutdown-action', this.serverShutdownAction());
+				'--shutdown-action', this.serverShutdownAction(),
+				'--no-client-grace', policy.no_client_grace_seconds.toString(),
+				'--idle-suspend-seconds', policy.idle_suspend_seconds.toString(),
+				'--idle-suspend-blocked', this.blockedAction());
 		}
 
 		// Run the server detached when it is meant to outlive the terminal: to
@@ -1129,12 +1165,13 @@ export class KCApi implements PositronSupervisorApi {
 
 	/**
 	 * What the server does with its sessions when it shuts down. Kallichore
-	 * knows only `exit` and `suspend`; `ask` exits until it is answered.
+	 * knows only `exit` and `suspend`; `ask` suspends until it is answered, so
+	 * that no data is lost when nobody is there to answer.
 	 */
 	private serverShutdownAction(): 'exit' | 'suspend' {
 		const config = vscode.workspace.getConfiguration('kernelSupervisor');
 		return config.get<boolean>('suspend.enabled', true) &&
-			config.get<string>('shutdownAction') === 'suspend' ? 'suspend' : 'exit';
+			config.get<string>('shutdownAction') !== 'exit' ? 'suspend' : 'exit';
 	}
 
 	/**
@@ -1341,65 +1378,19 @@ export class KCApi implements PositronSupervisorApi {
 		}
 	}
 
-	/***
-	 * Get the number of hours to wait before shutting down the server when idle.
-	 *
-	 * Special values:
-	 * 0  Shut down immediately after the last session becomes idle, with a 30 minute
-	 *      grace period.
-	 * -1 Let the server run indefinitely.
+	/**
+	 * What the server does with idle sessions, from the settings.
 	 */
-	getShutdownHours(): number {
-		// In web mode, never set an idle timeout since the server is expected to
-		// be running for long periods of time.
-		if (vscode.env.uiKind === vscode.UIKind.Web) {
-			return -1;
-		}
-
-		// In other modes, get the shutdown timeout from the configuration.
+	private idlePolicy(): IdlePolicy {
 		const config = vscode.workspace.getConfiguration('kernelSupervisor');
-		const shutdownTimeout = config.get<string>('shutdownTimeout', 'immediately');
+		return idlePolicy(vscode.env.uiKind, config.get<string>('shutdownTimeout', 'immediately'),
+			this.serverShutdownAction() === 'suspend');
+	}
 
-		// Compute the appropriate value for the idle shutdown hours setting.
-		//
-		// This setting is primarily used in Remote SSH mode to allow kernel
-		// sessions to persist even when Positron itself is closed. In this
-		// scenario, we want keep the sessions alive for a period of time so
-		// they are still running when the user reconnects to the remote host,
-		// but we don't want them to run forever (unless the user wants to and
-		// understands the implications).
-		if (shutdownTimeout === 'immediately') {
-			// In desktop mode, when not persisting sessions, set the idle
-			// timeout to 1 hour. This is a defensive move since we generally
-			// expect the server to exit when the enclosing terminal closes;
-			// the 1 hour idle timeout ensures that it will eventually exit if
-			// the process is orphaned for any reason.
-			if (vscode.env.uiKind === vscode.UIKind.Desktop) {
-				return 1;
-			}
-
-			// In web mode, we do not set an idle timeout at all by default,
-			// since it is normal for the front end to be disconnected for long
-			// periods of time.
-		} else if (shutdownTimeout === 'when idle') {
-			// Set the idle timeout to 0 hours, which causes the server to exit
-			// 30 seconds after the last session becomes idle.
-			return 0;
-		} else if (shutdownTimeout !== 'indefinitely') {
-			// All other values of this setting are numbers that we can pass
-			// directly to the supervisor.
-			try {
-				// Attempt to parse the value as an integer
-				const hours = parseInt(shutdownTimeout, 10);
-				return hours;
-			} catch (err) {
-				// Should never happen since we provide all the values, but log
-				// it if it does.
-				this.log(`Invalid hour value for kernelSupervisor.shutdownTimeout: '${shutdownTimeout}'; persisting sessions indefinitely`);
-			}
-		}
-
-		return -1;
+	/** What to do with idle sessions that can't be suspended, from the settings. */
+	private blockedAction(): BlockedAction {
+		return vscode.workspace.getConfiguration('kernelSupervisor').get<string>('suspend.blockedSessions') === 'stop' ?
+			BlockedAction.Stop : BlockedAction.Keep;
 	}
 
 	/**
@@ -1484,10 +1475,10 @@ export class KCApi implements PositronSupervisorApi {
 		positron.runtime.emitPerfMark('ready');
 		this.log(`Kallichore ${status.data.version} server reconnected with ${status.data.sessions} sessions`);
 
-		// Update the idle timeout from settings if we aren't in web mode
-		// (in web mode, no idle timeout is used)
+		// Update the idle policy from settings; web servers are configured by
+		// their host
 		if (vscode.env.uiKind !== vscode.UIKind.Web) {
-			this.updateIdleTimeout();
+			this.updateIdlePolicy();
 		}
 
 		// Update the resource monitor settings
@@ -1529,17 +1520,15 @@ export class KCApi implements PositronSupervisorApi {
 	}
 
 	/**
-	 * Update the idle timeout on the server. This is used to set the idle
-	 * timeout on a server that has already started.
+	 * Update what a server that has already started does with idle sessions.
 	 */
-	async updateIdleTimeout() {
-		const timeout = this.getShutdownHours();
+	async updateIdlePolicy() {
+		const policy = { ...this.idlePolicy(), idle_suspend_blocked: this.blockedAction() };
+		this.log(`Updating the server's idle policy: ${JSON.stringify(policy)}`);
 		try {
-			await this._api.api.setServerConfiguration({
-				idle_shutdown_hours: timeout
-			});
+			await this._api.api.setServerConfiguration(policy);
 		} catch (err) {
-			this.log(`Failed to update idle timeout: ${summarizeError(err)}`);
+			this.log(`Failed to update the idle policy: ${summarizeError(err)}`);
 		}
 	}
 

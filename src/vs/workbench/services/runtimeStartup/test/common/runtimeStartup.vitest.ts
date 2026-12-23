@@ -1619,7 +1619,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 		executeCommand.mockReset().mockResolvedValue(undefined);
 		pruneStorage.mockReset();
 		config = new TestConfigurationService({
-			kernelSupervisor: { suspend: { enabled: true }, shutdownAction: 'ask' },
+			kernelSupervisor: { suspend: { enabled: true }, shutdownAction: 'ask', shutdownTimeout: 'immediately' },
 		});
 		vi.spyOn(config, 'updateValue').mockImplementation((key, value) => config.setUserConfiguration(key, value));
 		ctx.instantiationService.stub(IConfigurationService, config);
@@ -1768,6 +1768,17 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			expect(config.updateValue).not.toHaveBeenCalled();
 		});
 
+		it('does not ask when the sessions outlive the window, and saves them', async () => {
+			await config.setUserConfiguration('kernelSupervisor', { suspend: { enabled: true }, shutdownAction: 'ask', shutdownTimeout: '4' });
+			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
+			const session = await startUsedConsole();
+
+			expect(await close()).toBe(false);
+
+			expect(showPrompt).not.toHaveBeenCalled();
+			expect(persistedSessionIds()).toEqual([session.sessionId]);
+		});
+
 		it('does not ask when the sessions that have run code have no variables', async () => {
 			ctx.disposables.add(ctx.instantiationService.createInstance(RuntimeStartupService));
 			await startUsedConsole(0);
@@ -1775,6 +1786,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 			expect(await close()).toBe(false);
 
 			expect(showPrompt).not.toHaveBeenCalled();
+			expect(executeCommand).toHaveBeenCalledWith('positron.supervisor.setShutdownAction', 'exit');
 			expect(persistedSessionIds()).toEqual([]);
 		});
 
@@ -1903,6 +1915,7 @@ describe('RuntimeStartupService - suspended sessions', () => {
 
 				expect(showSimplePrompt.mock.calls[0][1]).toBe('Saving your sessions needs about 2KB, but there is only 1000B free on /dev/sda1. If you exit, the data in your sessions will be lost, and they will start fresh next time. Exit anyway?');
 				expect(showPrompt).not.toHaveBeenCalled();
+				expect(executeCommand).toHaveBeenCalledWith('positron.supervisor.setShutdownAction', 'exit');
 				expect(config.updateValue).not.toHaveBeenCalled();
 				expect(persistedSessionIds()).toEqual([]);
 			});

@@ -3513,9 +3513,14 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 		if (!this._configurationService.getValue<boolean>(SUSPEND_ENABLED_SETTING) || setting !== 'ask') {
 			return setting;
 		}
+		// Sessions that outlive the window are suspended later, if at all.
+		if (this._configurationService.getValue<string>('kernelSupervisor.shutdownTimeout') !== 'immediately') {
+			return 'suspend';
+		}
 		const sessions = this.sessionsWithDataInMemory();
 		if (!sessions.length) {
-			return setting;
+			await this.setSupervisorShutdownAction('exit');
+			return 'exit';
 		}
 
 		const shortfall = await this.describeSuspendShortfall(sessions);
@@ -3531,7 +3536,11 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 					nls.localize('positron.saveSessions.exitAnyway', "Exit Anyway"),
 				nls.localize('positron.saveSessions.cancel', "Cancel"),
 			);
-			return exit ? 'exit' : undefined;
+			if (!exit) {
+				return undefined;
+			}
+			await this.setSupervisorShutdownAction('exit');
+			return 'exit';
 		}
 
 		const save = nls.localize('positron.saveSessions.save', "Save Sessions");
@@ -3552,14 +3561,20 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 			await this._configurationService.updateValue('kernelSupervisor.shutdownAction', action, ConfigurationTarget.USER);
 		}
 
-		// The supervisor acts on the action after the window closes, so it
-		// must have it before the close goes on.
+		await this.setSupervisorShutdownAction(action);
+		return action;
+	}
+
+	/**
+	 * Tells the supervisor what to do with the sessions after the window
+	 * closes. It must know before the close goes on.
+	 */
+	private async setSupervisorShutdownAction(action: 'exit' | 'suspend'): Promise<void> {
 		try {
 			await this._commandService.executeCommand('positron.supervisor.setShutdownAction', action);
 		} catch (err) {
 			this._logService.error(`[Runtime startup] Could not set the supervisor's shutdown action: ${err}`);
 		}
-		return action;
 	}
 
 	/**

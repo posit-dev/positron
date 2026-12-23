@@ -663,23 +663,32 @@ async function startKernelSupervisor() {
 }
 
 /**
- * The kernel supervisor's suspend arguments. Posit Workbench enables suspend
- * by naming the session (POSITRON_SUSPEND_INSTANCE_ID) and decides itself when
- * sessions suspend, so the supervisor never suspends or stops them on its own
- * when no window is connected.
+ * The kernel supervisor's suspend arguments. The supervisor never exits on its
+ * own, since nothing would restart it.
+ *
+ * Posit Workbench names the session (POSITRON_SUSPEND_INSTANCE_ID) and decides
+ * itself when sessions suspend. Otherwise the supervisor suspends each session
+ * that has been idle and disconnected for POSITRON_SUSPEND_IDLE_HOURS (0 means
+ * never), and all of them when the server exits. POSITRON_SUSPEND_BLOCKED says
+ * whether to `keep` or `stop` idle sessions that can't be suspended.
  */
 function suspendArgs(userDataPath: string): string[] {
-	const instanceId = process.env['POSITRON_SUSPEND_INSTANCE_ID'];
-	if (!instanceId) {
-		return [];
-	}
 	const args = [
 		'--suspend-dir', process.env['POSITRON_SUSPEND_DIR'] || path.join(userDataPath, 'suspended-sessions'),
-		'--instance-id', instanceId,
 		'--no-client-grace', '0'];
 	const maxSizeMb = Number(process.env['POSITRON_SUSPEND_MAX_SIZE_MB']);
 	if (maxSizeMb > 0) {
 		args.push('--suspend-max-size', String(maxSizeMb * 1024 * 1024));
+	}
+	const instanceId = process.env['POSITRON_SUSPEND_INSTANCE_ID'];
+	if (instanceId) {
+		args.push('--instance-id', instanceId);
+	} else {
+		const hours = Number(process.env['POSITRON_SUSPEND_IDLE_HOURS'] || 4);
+		args.push(
+			'--shutdown-action', 'suspend',
+			'--idle-suspend-seconds', String(hours >= 0 ? Math.round(hours * 3600) : 0),
+			'--idle-suspend-blocked', process.env['POSITRON_SUSPEND_BLOCKED'] === 'stop' ? 'stop' : 'keep');
 	}
 	return args;
 }

@@ -202,6 +202,20 @@
           "default": "skip",
           "description": "%configuration.suspend.unserializableObjects.description%"
         },
+        "kernelSupervisor.suspend.blockedSessions": {
+          "scope": "window",
+          "type": "string",
+          "enum": [
+            "keep",
+            "stop"
+          ],
+          "enumDescriptions": [
+            "%configuration.suspend.blockedSessions.keep.description%",
+            "%configuration.suspend.blockedSessions.stop.description%"
+          ],
+          "default": "keep",
+          "description": "%configuration.suspend.blockedSessions.description%"
+        },
         "kernelSupervisor.shutdownAction": {
           "scope": "window",
           "type": "string",
