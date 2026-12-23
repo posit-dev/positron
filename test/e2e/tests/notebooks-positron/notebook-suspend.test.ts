@@ -62,6 +62,10 @@ test.describe('Positron Notebooks: Suspend', {
 			await notebooksPositron.expectOutputAtIndex(1, ['43']);
 
 			await test.step('Reopening the notebook resumes its kernel', async () => {
+				// Leave the notebook's tab and return to it before the suspend.
+				await hotKeys.save();
+				await app.workbench.editors.newUntitledFile();
+				await app.workbench.editors.clickTab(path.basename(notebookPath!));
 				await suspendKernel(app);
 				await hotKeys.save();
 				await hotKeys.closeAllEditors();

@@ -678,7 +678,7 @@ describe('QuartoKernelManager', () => {
 			sessionState = RuntimeState.Exited;
 			notebookSessions.set(docUri.toString(), stubInterface<INotebookLanguageRuntimeSession>({
 				sessionId: 'running',
-				metadata: stubInterface<INotebookLanguageRuntimeSession['metadata']>({ notebookUri: docUri, sessionMode: LanguageRuntimeSessionMode.Notebook }),
+				metadata: stubInterface<INotebookLanguageRuntimeSession['metadata']>({ notebookUri: docUri, sessionMode: LanguageRuntimeSessionMode.Notebook, quartoNotebookUri: URI.from({ scheme: 'quarto-cells', path: `${docUri.path}.ipynb` }) }),
 				runtimeMetadata: pythonRuntime1,
 				getRuntimeState: () => RuntimeState.Idle,
 				onDidChangeRuntimeState: Event.None,
@@ -704,6 +704,67 @@ describe('QuartoKernelManager', () => {
 			expect({ returnedSessionId: returned?.sessionId, newStarts: startedRuntimeIds.length - startsBefore })
 				.toEqual({ returnedSessionId: tracked?.sessionId, newStarts: 0 });
 		});
+	});
+
+	describe('closing a document whose session is suspended', () => {
+		const untitledUri = URI.from({ scheme: 'untitled', path: 'Untitled-1' });
+
+		async function suspendAndClose(uri: URI, saveAs?: URI) {
+			announceStart = true;
+			editorDocUri = uri;
+			await kernelManager.ensureKernelForDocument(uri);
+			sessionState = RuntimeState.Suspended;
+			sessionStateEmitter.fire(sessionState);
+			if (saveAs) {
+				untitledSaveEmitter.fire({ source: uri, target: saveAs });
+			}
+			editorlessUris = [uri];
+			closeEditorEmitter.fire(stubInterface<IEditorCloseEvent>({ editor: stubInterface<EditorInput>({ resource: uri }) }));
+			await timeout(150);
+		}
+
+		it('keeps the session and shows it when the document opens again', async () => {
+			const states: string[] = [];
+			disposables.add(kernelManager.onDidChangeKernelState(e => states.push(e.newState)));
+
+			await suspendAndClose(docUri);
+
+			expect({ shutdownUris, closed: states.at(-1), ended: kernelManager.hasEndedSession(docUri), reopened: kernelManager.getKernelState(docUri) })
+				.toEqual({ shutdownUris: [], closed: QuartoKernelState.None, ended: false, reopened: QuartoKernelState.Suspended });
+		});
+
+		it('shuts down the session of an untitled document', async () => {
+			await suspendAndClose(untitledUri);
+
+			expect(shutdownUris.map(uri => uri.toString())).toEqual([untitledUri.toString()]);
+		});
+
+		it('moves the session of an untitled document to the file it is saved as', async () => {
+			await suspendAndClose(untitledUri, docUri);
+
+			expect({ shutdownUris, saved: kernelManager.getKernelState(docUri) })
+				.toEqual({ shutdownUris: [], saved: QuartoKernelState.Suspended });
+		});
+	});
+
+	it('leaves a plain notebook\'s session alone when the notebook closes', async () => {
+		const notebookUri = URI.file('/test/notebook.ipynb');
+		notebookSessions.set(notebookUri.toString(), stubInterface<INotebookLanguageRuntimeSession>({
+			sessionId: 'notebook',
+			metadata: stubInterface<INotebookLanguageRuntimeSession['metadata']>({ notebookUri, sessionMode: LanguageRuntimeSessionMode.Notebook, quartoNotebookUri: undefined }),
+			runtimeMetadata: pythonRuntime1,
+			getRuntimeState: () => RuntimeState.Suspended,
+			onDidChangeRuntimeState: Event.None,
+			onDidEndSession: Event.None,
+		}));
+		const session = kernelManager.getSessionForDocument(notebookUri);
+		const state = kernelManager.getKernelState(notebookUri);
+		editorlessUris = [notebookUri];
+
+		closeEditorEmitter.fire(stubInterface<IEditorCloseEvent>({ editor: stubInterface<EditorInput>({ resource: notebookUri }) }));
+		await timeout(150);
+
+		expect({ session, state, shutdownUris }).toEqual({ session: undefined, state: QuartoKernelState.None, shutdownUris: [] });
 	});
 
 	describe('untitled sessions that belong to another document', () => {

@@ -9,6 +9,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { DeferredPromise, raceCancellation, raceTimeout } from '../../../../base/common/async.js';
 import { ResourceMap, ResourceSet } from '../../../../base/common/map.js';
+import { Schemas } from '../../../../base/common/network.js';
 import { toAction } from '../../../../base/common/actions.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { createDecorator } from '../../../../platform/instantiation/common/instantiation.js';
@@ -338,6 +339,10 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 	 * shows the document by then. The delay lets an editor tab move between
 	 * groups without losing its kernel.
 	 *
+	 * A suspended session keeps its saved state, to resume when the document
+	 * opens again; shutting it down would delete it. An untitled document can't
+	 * open again, so its session is shut down in any state.
+	 *
 	 * @param documentUri The URI of the document whose editor closed.
 	 */
 	private _shutdownKernelIfClosed(documentUri: URI): void {
@@ -346,7 +351,14 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 			const stillOpen = this._editorService.findEditors(documentUri).length > 0;
 			if (!stillOpen) {
 				this._logService.debug(`[QuartoKernelManager] Document closed, cleaning up: ${documentUri.toString()}`);
-				await this.shutdownKernelForDocument(documentUri);
+				const info = this._documentKernels.get(documentUri);
+				const state = info?.session?.getRuntimeState();
+				if (info && documentUri.scheme !== Schemas.untitled &&
+					(state === RuntimeState.Suspended || state === RuntimeState.Suspending)) {
+					this._releaseDocumentKernel(documentUri, info);
+				} else {
+					await this.shutdownKernelForDocument(documentUri);
+				}
 				this._documentsWithEndedSession.delete(documentUri);
 			}
 		}, 100);
@@ -358,6 +370,12 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 	 * This is the common logic shared by sync and async adoption paths.
 	 */
 	private _adoptSession(documentUri: URI, session: ILanguageRuntimeSession): ILanguageRuntimeSession | undefined {
+		// Callers may ask about any active editor. A plain notebook's session
+		// belongs to the notebook kernel service, which decides when it ends.
+		if (!session.metadata.quartoNotebookUri) {
+			return undefined;
+		}
+
 		// Check if the session is in a usable state
 		const state = session.getRuntimeState();
 		if (state === RuntimeState.Exited || state === RuntimeState.Uninitialized) {
@@ -633,7 +651,7 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 		const info = this._documentKernels.get(source);
 		const session = info?.session;
 		if (!info || !session ||
-			(info.state !== QuartoKernelState.Ready && info.state !== QuartoKernelState.Busy) ||
+			(info.state !== QuartoKernelState.Ready && info.state !== QuartoKernelState.Busy && info.state !== QuartoKernelState.Suspended) ||
 			!isQuartoOrRmdFile(target.path) ||
 			this._documentKernels.has(target) ||
 			this._runtimeSessionService.getNotebookSessionForNotebookUri(target)) {
@@ -922,7 +940,7 @@ export class QuartoKernelManager extends Disposable implements IQuartoKernelMana
 	}
 
 	/**
-	 * Stop tracking a document's kernel after its session has shut down.
+	 * Stop tracking a document's kernel, without shutting down its session.
 	 */
 	private _releaseDocumentKernel(documentUri: URI, info: DocumentKernelInfo): void {
 		// Dispose of listeners, then fire the state-change event while the
