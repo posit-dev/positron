@@ -10,6 +10,9 @@ import VinylFile from 'vinyl';
 import { layoutRoots } from '../npm/dirs.ts';
 import { getHoistedLocations } from './pnpmHoist.ts';
 import { getImporterId, getLockfileFolder, getSnapshotKey, readPnpmLockfile, type PnpmLockfile } from './pnpmLock.ts';
+// --- Start Positron ---
+import { addLinkedProjects, getLinkedProjectNodeModules } from './positronLinkedProjects.ts';
+// --- End Positron ---
 const root = fs.realpathSync(path.dirname(path.dirname(import.meta.dirname)));
 
 /**
@@ -66,13 +69,6 @@ export interface IProductionDependency {
 	 * linker.
 	 */
 	readonly source: string;
-	// --- Start Positron ---
-	/**
-	 * Whether this is a project of the workspace that the product links to (`link:` in the lockfile).
-	 * Its `source` is a checkout, whose `node_modules` also has its dev dependencies.
-	 */
-	readonly isProject?: boolean;
-	// --- End Positron ---
 }
 
 interface ILayout {
@@ -178,32 +174,6 @@ function getPnpmProductionDependencies(folder: string): IProductionDependency[] 
 	};
 
 	const result = new Map<string, IProductionDependency>();
-	// --- Start Positron ---
-	// The linked projects (the ai-lib packages), by their folder in the workspace. Each ships at
-	// `node_modules/<name>`, and the dependencies nested in it move with it.
-	const projects = new Map<string, string>();
-	const toPackagedFolder = (location: string): string => {
-		for (const [project, packagedFolder] of projects) {
-			if (location.startsWith(`${project}${path.sep}`)) {
-				return path.join(packagedFolder, path.relative(project, location));
-			}
-		}
-		return location;
-	};
-	const enqueueProject = (name: string, project: string) => {
-		if (projects.has(project)) {
-			return;
-		}
-		const projectImporter = layout.lockfile.importers[getImporterId(installRoot, project)];
-		if (!projectImporter || getLayoutRoot(installRoot, project) !== layoutRoot) {
-			throw new Error(`Cannot package ${name}, which ${folder} links to: ${project} is not a project of the layout of ${layoutRoot}.`);
-		}
-		const packagedFolder = path.join(layoutRoot, 'node_modules', name);
-		projects.set(project, packagedFolder);
-		result.set(project, { folder: packagedFolder, source: project, isProject: true });
-		enqueueImporter(project, projectImporter);
-	};
-	// --- End Positron ---
 	const checkedKeys = new Set<string>();
 	const queue: { from: string; fromSource: string; fromProject: boolean; name: string; key: string }[] = [];
 	const enqueue = (from: string, fromSource: string, fromProject: boolean, dependencies: Record<string, string> | undefined) => {
@@ -212,22 +182,11 @@ function getPnpmProductionDependencies(folder: string): IProductionDependency[] 
 			if (key) {
 				queue.push({ from, fromSource, fromProject, name, key });
 			}
-			// --- Start Positron ---
-			else if (version.startsWith('link:')) {
-				enqueueProject(name, path.join(from, version.substring('link:'.length)));
-			}
-			// --- End Positron ---
 		}
 	};
-	// --- Start Positron ---
-	// Moved into a function, to also call it for the linked projects.
-	const enqueueImporter = (project: string, { dependencies, optionalDependencies }: PnpmLockfile['importers'][string]) => {
-		for (const kind of [dependencies, optionalDependencies]) {
-			enqueue(project, project, true, Object.fromEntries(Object.entries(kind ?? {}).map(([name, { version }]) => [name, version])));
-		}
-	};
-	enqueueImporter(folder, importer);
-	// --- End Positron ---
+	for (const kind of ['dependencies', 'optionalDependencies'] as const) {
+		enqueue(folder, folder, true, Object.fromEntries(Object.entries(importer[kind] ?? {}).map(([name, { version }]) => [name, version])));
+	}
 	while (queue.length > 0) {
 		const { from, fromSource, fromProject, name, key } = queue.shift()!;
 		// Check every production package before resolving it, so that a package that the computed
@@ -260,10 +219,7 @@ function getPnpmProductionDependencies(folder: string): IProductionDependency[] 
 			continue;
 		}
 		// --- End Positron ---
-		// --- Start Positron ---
-		// `toPackagedFolder` moves the dependencies nested in a linked project.
-		result.set(location, { folder: toPackagedFolder(location), source });
-		// --- End Positron ---
+		result.set(location, { folder: location, source });
 		const snapshot = layout.lockfile.snapshots?.[key];
 		enqueue(location, source, false, snapshot?.dependencies);
 		enqueue(location, source, false, snapshot?.optionalDependencies);
@@ -317,6 +273,10 @@ export function getMixedInDistroDependencies(folder: string, distroFolder: strin
 export function getProductionDependencies(folderPath: string): IProductionDependency[] {
 	const realFolderPath = fs.realpathSync(folderPath);
 	const result = getPnpmProductionDependencies(realFolderPath);
+	// --- Start Positron ---
+	// Add the ai-lib packages, which the walk skips.
+	addLinkedProjects(result, realFolderPath, getInstallRoot(realFolderPath), getPnpmProductionDependencies);
+	// --- End Positron ---
 	// Account for distro npm dependencies. The lockfile doesn't know them, so they are taken from
 	// where the mixin put them (npm listed them there as extraneous packages).
 	const relativeFolderPath = path.relative(root, realFolderPath);
@@ -338,9 +298,6 @@ export function getProductionDependencies(folderPath: string): IProductionDepend
  * With the isolated linker, it drops the commands that pnpm links for the dependencies of each
  * package in the store (`node_modules/.bin`), which point into the store. The product doesn't ship
  * the commands of nested packages with either linker: the packaging filters drop dot folders.
- *
- * It also drops the `node_modules` of a linked project. The dependencies that ship are separate
- * entries of `dependencies`.
  */
 export function toPackagedLayout(dependencies: readonly IProductionDependency[]): NodeJS.ReadWriteStream {
 	// The hoisted layout can have a package in several folders, which share its folder in the store.
@@ -350,6 +307,12 @@ export function toPackagedLayout(dependencies: readonly IProductionDependency[])
 			moved.set(dependency.source, [...moved.get(dependency.source) ?? [], dependency]);
 		}
 	}
+	// --- Start Positron ---
+	// Files in a folder without destinations are dropped.
+	for (const nodeModules of getLinkedProjectNodeModules(dependencies)) {
+		moved.set(nodeModules, []);
+	}
+	// --- End Positron ---
 	if (moved.size === 0) {
 		return through();
 	}
@@ -359,12 +322,9 @@ export function toPackagedLayout(dependencies: readonly IProductionDependency[])
 			if (destinations) {
 				const relative = path.relative(current, file.path);
 				const [first, second] = relative.split(path.sep);
-				// --- Start Positron ---
-				// Added the `isProject` check.
-				if (first === 'node_modules' && (second === '.bin' || destinations[0].isProject)) {
+				if (first === 'node_modules' && second === '.bin') {
 					return;
 				}
-				// --- End Positron ---
 				// Create every copy before emitting any: the streams downstream can change a file
 				// synchronously when it is emitted (for example its source map URL).
 				const copies = destinations.map((dependency, index) => {

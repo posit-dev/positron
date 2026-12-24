@@ -5,7 +5,6 @@
 
 import assert from 'assert';
 import fs from 'fs';
-import glob from 'glob';
 import os from 'os';
 import path from 'path';
 import { suite, test } from 'node:test';
@@ -13,7 +12,7 @@ import { Readable } from 'stream';
 import { mapStreamSync } from '../streams.ts';
 import { collectStream } from './collectStream.ts';
 import VinylFile from 'vinyl';
-import { getLayoutLockfile, getMixedInDistroDependencies, getProductionDependencies, toFlatProductionDependencies, toPackagedLayout } from '../dependencies.ts';
+import { getLayoutLockfile, getMixedInDistroDependencies, toFlatProductionDependencies, toPackagedLayout } from '../dependencies.ts';
 import { getHoistedLocations } from '../pnpmHoist.ts';
 import { parsePnpmLockfile } from '../pnpmLock.ts';
 
@@ -143,90 +142,4 @@ snapshots:
 			['node_modules/vsda/index.js', 'vsda'],
 		]);
 	});
-
-	// --- Start Positron ---
-	test('packages the workspace projects that production dependencies link to', async t => {
-		// `app` links to `lib`, which links to `util`, as Positron links to the ai-lib packages. `lib`
-		// needs another version of `c` than the root, so its copy is nested in it.
-		const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vscode-dependencies-')));
-		t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-		const write = (file: string, contents: string) => {
-			fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-			fs.writeFileSync(path.join(root, file), contents);
-		};
-		const link = (target: string, file: string) => {
-			fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-			fs.symlinkSync(path.join(root, target), path.join(root, file), 'junction');
-		};
-		write('pnpm-lock.yaml', `lockfileVersion: '9.0'
-importers:
-  .:
-    dependencies:
-      c:
-        specifier: 1.0.0
-        version: 1.0.0
-      lib:
-        specifier: workspace:*
-        version: link:packages/lib
-  packages/lib:
-    dependencies:
-      c:
-        specifier: 2.0.0
-        version: 2.0.0
-      util:
-        specifier: workspace:*
-        version: link:../util
-    devDependencies:
-      dev:
-        specifier: 1.0.0
-        version: 1.0.0
-  packages/util:
-    dependencies:
-      d:
-        specifier: 1.0.0
-        version: 1.0.0
-packages:
-  c@1.0.0:
-    resolution: {integrity: sha512-c1}
-  c@2.0.0:
-    resolution: {integrity: sha512-c2}
-  d@1.0.0:
-    resolution: {integrity: sha512-d1}
-  dev@1.0.0:
-    resolution: {integrity: sha512-dev1}
-snapshots:
-  c@1.0.0: {}
-  c@2.0.0: {}
-  d@1.0.0: {}
-  dev@1.0.0: {}
-`);
-		write('node_modules/.modules.yaml', JSON.stringify({ nodeLinker: 'isolated' }));
-		for (const [name, version] of [['c', '1.0.0'], ['c', '2.0.0'], ['d', '1.0.0'], ['dev', '1.0.0']]) {
-			write(`node_modules/.pnpm/${name}@${version}/node_modules/${name}/package.json`, `${name}@${version}`);
-		}
-		write('packages/lib/package.json', 'lib');
-		write('packages/util/package.json', 'util');
-		link('node_modules/.pnpm/c@1.0.0/node_modules/c', 'node_modules/c');
-		link('packages/lib', 'node_modules/lib');
-		link('node_modules/.pnpm/c@2.0.0/node_modules/c', 'packages/lib/node_modules/c');
-		link('node_modules/.pnpm/dev@1.0.0/node_modules/dev', 'packages/lib/node_modules/dev');
-		link('packages/util', 'packages/lib/node_modules/util');
-		link('node_modules/.pnpm/d@1.0.0/node_modules/d', 'packages/util/node_modules/d');
-
-		const dependencies = getProductionDependencies(root);
-		// Read the files like the packaging does: a glob of a project also matches the links in its
-		// `node_modules`, which include its dev dependencies.
-		const files = dependencies.flatMap(({ source }) => glob.sync('**', { cwd: source, nodir: true, dot: true, follow: true, absolute: true }));
-		const packaged = await collectStream<VinylFile>(Readable.from(files.map(file => new VinylFile({ base: root, path: path.normalize(file), contents: fs.readFileSync(file) })))
-			.pipe(toPackagedLayout(dependencies)));
-
-		assert.deepStrictEqual(Object.fromEntries(packaged.map(file => [file.relative.split(path.sep).join('/'), file.contents!.toString()]).sort()), {
-			'node_modules/c/package.json': 'c@1.0.0',
-			'node_modules/d/package.json': 'd@1.0.0',
-			'node_modules/lib/node_modules/c/package.json': 'c@2.0.0',
-			'node_modules/lib/package.json': 'lib',
-			'node_modules/util/package.json': 'util',
-		});
-	});
-	// --- End Positron ---
 });
