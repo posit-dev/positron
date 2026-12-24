@@ -409,11 +409,21 @@ const SCHEMA_TYPE_MAPPING = new Map<string, ColumnDisplayType>([
 	['DECIMAL', ColumnDisplayType.Decimal]
 ]);
 
-function formatLiteral(value: string, schema: ColumnSchema) {
-	if (schema.type_display === ColumnDisplayType.String) {
-		return `'${value}'`;
-	} else {
-		return value;
+/**
+ * Formats a filter literal: string and temporal types are single-quoted and escaped so DuckDB
+ * does not parse dates, timestamps, times, or intervals as arithmetic or bare tokens; others pass
+ * through.
+ */
+function formatLiteral(value: string, schema: ColumnSchema): string {
+	switch (schema.type_display) {
+		case ColumnDisplayType.String:
+		case ColumnDisplayType.Date:
+		case ColumnDisplayType.Datetime:
+		case ColumnDisplayType.Time:
+		case ColumnDisplayType.Interval:
+			return `'${quoteLiteral(value)}'`;
+		default:
+			return value;
 	}
 }
 
