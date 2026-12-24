@@ -271,6 +271,7 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 						// detail is the line under the label, such as an interpreter's path.
 						description: clean(shown(label.description)), detail: clean(shown(q.meta)),
 						separator: !!r.querySelector(q.separatorRow),
+						interpreter: !!r.querySelector(q.interpreter),
 					};
 				})
 				.filter(r => Number.isFinite(r.index) && !r.separator);
@@ -356,6 +357,7 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 		},
 		/**
 		 * The one row matching exact (label, or "label (description)") or words; nth picks among several.
+		 * words match interpreter rows only: an action row's detail line can hold them too (".venv").
 		 * walk reads undrawn rows too, when the drawn ones can't settle the match.
 		 * settle names the tie-breakers to try, in order, when several rows match and
 		 * no nth is given; the one that settled it is reported in settled.
@@ -386,6 +388,8 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 				prev = now;
 				await lib.sleep(150);
 			}
+			const choices = (rs: typeof all) => m.words === undefined ? rs : rs.filter(r => r.interpreter);
+			all = choices(all);
 			const match = (rs: typeof all) => {
 				const near = rs.filter(r => inFolder(r));
 				let f = m.exact !== undefined ? near.filter(r => r.label === m.exact) : lib.withWords(near, m.words ?? '');
@@ -396,7 +400,7 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 			// One drawn match may still be ambiguous with an undrawn row.
 			const short = found.length < Math.max(1, m.nth ?? 0) || (!m.nth && found.length === 1);
 			const walked = m.walk && short && !await lib.allDrawn() ? await lib.allRows() : undefined;
-			if (walked) { all = walked.rows; found = match(all); }
+			if (walked) { all = choices(walked.rows); found = match(all); }
 			let settled: { by: 'root' | 'copies'; of: number } | undefined;
 			for (const by of m.nth ? [] : m.settle ?? []) {
 				if (found.length < 2) { break; }

@@ -26,8 +26,10 @@
 #             restart or kernel change; up to --timeout). A --timeout that is
 #             not a positive number of seconds is a usage error
 #   kernel W  change the kernel to the picker row holding every word of W, such
-#             as "R 4.5.1" or "3.14.6 uv"; refuses when no picker opens, so
-#             nothing is typed into the notebook
+#             as "R 4.5.1" or "3.14.6 uv"; the picker's action rows (Create
+#             Python Environment) are not kernels, so W never picks one;
+#             refuses when no picker opens, so nothing is typed into the
+#             notebook
 #   restart | interrupt | clear
 #             restart the kernel, interrupt it, or clear all outputs (a restart
 #             of a busy kernel asks first: answer it with notifications.sh)
