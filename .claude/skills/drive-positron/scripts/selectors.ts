@@ -92,7 +92,7 @@ export const css = {
 		rows: '.quick-input-list .monaco-list-row',
 		entry: '.quick-input-list-entry',
 		rowCells: '.quick-input-list-rows > .quick-input-list-row',
-		actionIcon: '.positron-picker-action-icon', // a runtime picker row that is an action (Create Python Environment), which its role and name do not tell
+		interpreter: '.positron-picker-runtime', // on an interpreter's row, not an action's (Create Python Environment); no role or name tells them apart
 		meta: '.quick-input-list-label-meta', // the detail line, which the row's name leaves out
 		separator: '.quick-input-list-separator', // a heading drawn on the row below it, hidden but not cleared when recycled
 		separatorRow: '.quick-input-list-separator-as-item', // a heading drawn as a row of its own

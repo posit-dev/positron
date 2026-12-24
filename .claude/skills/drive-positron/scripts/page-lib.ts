@@ -271,8 +271,7 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 						// detail is the line under the label, such as an interpreter's path.
 						description: clean(shown(label.description)), detail: clean(shown(q.meta)),
 						separator: !!r.querySelector(q.separatorRow),
-						// A runtime picker row that does something else than pick an interpreter.
-						action: !!r.querySelector(q.actionIcon),
+						interpreter: !!r.querySelector(q.interpreter),
 					};
 				})
 				.filter(r => Number.isFinite(r.index) && !r.separator);
@@ -358,8 +357,7 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 		},
 		/**
 		 * The one row matching exact (label, or "label (description)") or words; nth picks among several.
-		 * words name an interpreter, so the runtime picker's action rows are left out: the detail line of
-		 * Create Python Environment ("Make a .venv or .conda environment...") would match them too.
+		 * words match interpreter rows only: an action row's detail line can hold them too (".venv").
 		 * walk reads undrawn rows too, when the drawn ones can't settle the match.
 		 * settle names the tie-breakers to try, in order, when several rows match and
 		 * no nth is given; the one that settled it is reported in settled.
@@ -390,7 +388,7 @@ export function makeLib(page: Page, ui: { css: Css; names: Names }) {
 				prev = now;
 				await lib.sleep(150);
 			}
-			const choices = (rs: typeof all) => m.words === undefined ? rs : rs.filter(r => !r.action);
+			const choices = (rs: typeof all) => m.words === undefined ? rs : rs.filter(r => r.interpreter);
 			all = choices(all);
 			const match = (rs: typeof all) => {
 				const near = rs.filter(r => inFolder(r));
