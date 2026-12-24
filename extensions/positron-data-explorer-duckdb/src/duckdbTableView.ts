@@ -157,12 +157,22 @@ const COMPARISON_OPS = new Map<FilterComparisonOp, string>([
 	[FilterComparisonOp.LtEq, '<=']
 ]);
 
-/** Formats a filter literal: string types are single-quoted and escaped; others pass through. */
+/**
+ * Formats a filter literal: string and temporal types are single-quoted and escaped so DuckDB
+ * does not parse dates, timestamps, times, or intervals as arithmetic or bare tokens; others pass
+ * through.
+ */
 function formatLiteral(value: string, schema: ColumnSchema): string {
-	if (schema.type_display === ColumnDisplayType.String) {
-		return `'${quoteLiteral(value)}'`;
+	switch (schema.type_display) {
+		case ColumnDisplayType.String:
+		case ColumnDisplayType.Date:
+		case ColumnDisplayType.Datetime:
+		case ColumnDisplayType.Time:
+		case ColumnDisplayType.Interval:
+			return `'${quoteLiteral(value)}'`;
+		default:
+			return value;
 	}
-	return value;
 }
 
 /**

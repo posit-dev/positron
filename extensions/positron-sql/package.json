@@ -229,7 +229,7 @@
     "vscode:prepublish": "pnpm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "build-analyzer": "node ./scripts/build-analyzer.mts",
+    "build-analyzer": "node init && node ./scripts/build-analyzer.mts",
     "check-analyzer": "node ./scripts/build-analyzer.mts --check",
     "test-analyzer": "cargo test --manifest-path ./sql-analyzer/Cargo.toml",
     "lint": "eslint src --ext ts"

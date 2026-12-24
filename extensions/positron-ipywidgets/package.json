@@ -33,7 +33,7 @@
   },
   "scripts": {
     "vscode:prepublish": "pnpm run build-renderer",
-    "build-renderer": "node ./esbuild-renderer"
+    "build-renderer": "node init && node ./esbuild-renderer"
   },
   "dependencies": {},
   "devDependencies": {}
