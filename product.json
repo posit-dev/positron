@@ -100,10 +100,10 @@
 		},
 		{
 			"name": "rstudio.rstudio-workbench",
-			"version": "2027.1.3",
+			"version": "2027.1.4",
 			"positUrl": "https://cdn.posit.co/pwb-components/extension",
 			"type": "reh-web-pwb",
-			"sha256": "e22dde0d7b0822b7b8b6486e3ce0c94157240be677d96559d54e590fdf977339",
+			"sha256": "47dac46e9296b145de024bca1f99a63fcedc82df931a1d4408949837dec813b1",
 			"metadata": {
 				"publisherDisplayName": "Posit PBC"
 			}
@@ -267,8 +267,8 @@
 		},
 		{
 			"name": "quarto.quarto",
-			"version": "1.141.0",
-			"sha256": "33b8b83712e5786d53a2a35d50178da494c79a3c8858cc1fd23bc6c0c68d83ed",
+			"version": "1.142.0",
+			"sha256": "df5d596f1f4d0f40a096e700abe8ca588700ad2d66e21d5318836bede6d25164",
 			"repo": "https://github.com/quarto-dev/quarto/tree/main/apps/vscode",
 			"metadata": {
 				"id": "a1be81fc-0f3a-4f2e-92ee-3fdc7ab96c73",
