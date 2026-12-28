@@ -94,9 +94,9 @@ const STOP_BUTTON = 'button:has(svg.lucide-square)';
 const CHAT_FORM_OVERFLOW_BUTTON = '.chat-form button[aria-haspopup="menu"]:has(svg.lucide-ellipsis)';
 
 // Model picker containers. The picker renders in two width-dependent modes
-// (see selectProviderModel): a flat radio group when inline, and per-provider
-// group containers when collapsed into the overflow (...) menu.
-const MODEL_RADIO_GROUP = '[data-slot="dropdown-menu-radio-group"]';
+// (see selectProviderModel): its own menu when inline, and per-provider group
+// containers when collapsed into the overflow (...) menu.
+const MODEL_MENU_CONTENT = '[data-slot="dropdown-menu-content"]';
 const MODEL_MENU_GROUP = '[data-slot="dropdown-menu-group"]';
 // The inline model-picker trigger.
 const INLINE_MODEL_TRIGGER = '[data-testid="model-selector"]';
@@ -545,7 +545,7 @@ export class PositAssistant {
 	 *  - menu mode (narrow status bar): the overflow (...) menu hosts a "Model"
 	 *    submenu where each provider is a `dropdown-menu-group` container.
 	 *  - inline mode (wide status bar, e.g. a maximized sidebar): the model
-	 *    trigger opens a flat radio group whose provider headers are sibling divs.
+	 *    trigger opens a menu listing each provider's header followed by its models.
 	 *
 	 * @param provider e2e provider id (e.g. 'anthropic', 'bedrock').
 	 */
@@ -659,9 +659,10 @@ export class PositAssistant {
 	private async selectProviderModelInlineMode(providerNames: string[]): Promise<void> {
 		const trigger = this.frame.locator(INLINE_MODEL_TRIGGER);
 		const headerText = new RegExp(`^(?:${providerNames.map(escapeRegExp).join('|')})$`);
-		// The dev build adds a "Favorites" radio group ahead of the model list.
-		const radioGroup = this.frame.locator(MODEL_RADIO_GROUP).filter({ has: this.frame.getByText(headerText) });
-		const header = radioGroup.getByText(headerText);
+		// Scope to the whole menu, not a radio group: since posit-dev/assistant#3546
+		// the provider headers sit outside the radio groups.
+		const menu = this.frame.locator(MODEL_MENU_CONTENT).filter({ has: this.frame.getByText(headerText) });
+		const header = menu.getByText(headerText);
 		const moreModelsOrModel = '@role="menuitemradio" or (self::button and contains(., "More models"))';
 		// Matches only when "More models" comes before any model of this provider,
 		// which is how a provider with no model shown directly (e.g. Microsoft
@@ -673,9 +674,9 @@ export class PositAssistant {
 		await expect(async () => {
 			// Open the picker if it isn't already open (e.g. a prior iteration
 			// selected the model but Escape didn't land).
-			if (!(await radioGroup.isVisible().catch(() => false))) {
+			if (!(await menu.isVisible().catch(() => false))) {
 				await trigger.click({ timeout: 5000 });
-				await expect(radioGroup).toBeVisible({ timeout: 5000 });
+				await expect(menu).toBeVisible({ timeout: 5000 });
 			}
 			if (await moreModels.count() > 0) {
 				await moreModels.click({ timeout: 5000 });
@@ -686,7 +687,7 @@ export class PositAssistant {
 			// Radio selection leaves the menu open; dismiss it so it can't obscure
 			// the chat input, and confirm it detached.
 			await page.keyboard.press('Escape');
-			await expect(radioGroup).toBeHidden({ timeout: 5000 });
+			await expect(menu).toBeHidden({ timeout: 5000 });
 		}).toPass({ timeout: 30000 });
 	}
 
