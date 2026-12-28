@@ -1,5 +1,7 @@
 from banana import *
 
+import utils.transport
+import utils.session
 class Monkey:
 	# Bananas the monkey can eat.
 	capacity = 10

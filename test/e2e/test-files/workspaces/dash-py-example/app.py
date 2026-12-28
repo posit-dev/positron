@@ -13,6 +13,8 @@ from dash import html, dcc, Input, Output, State, ClientsideFunction
 from controls import COUNTIES, WELL_STATUSES, WELL_TYPES, WELL_COLORS
 
 
+import utils.transport
+import utils.session
 # get relative data folder
 PATH = pathlib.Path(__file__).parent
 DATA_PATH = PATH.joinpath("data").resolve()
