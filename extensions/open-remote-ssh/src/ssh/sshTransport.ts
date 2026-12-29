@@ -28,6 +28,7 @@ export default interface SSHTransport {
 	connect(): Promise<SSHTransport>;
 	exec(command: string, params?: string[]): Promise<SSHCommandResult>;
 	execPartial(command: string, tester: (stdout: string, stderr: string) => boolean, params?: string[]): Promise<SSHCommandResult>;
+	uploadFile?(localPath: string, remotePath: string): Promise<void>;
 	addTunnel(config: SSHTunnelConfig): Promise<SSHTunnelConfig>;
 	closeTunnel(name?: string): Promise<void>;
 	close(): Promise<void>;
