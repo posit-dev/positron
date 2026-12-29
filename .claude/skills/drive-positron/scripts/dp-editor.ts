@@ -21,6 +21,13 @@ const read: PageFn<{ from: number; to: number }> = async (_page, a, lib) => lib.
  * line is drawn: Go to Line centres it with a smooth scroll, and an output
  * drawn under a line a moment later (Quarto) can push it off screen again, so
  * it goes once more when the line is not on screen after a second.
+ * The column is the status bar's Col, which every command answers with. Go to
+ * Line counts otherwise (upstream cursorColumns.ts: an emoji or CJK character
+ * is 2 columns there and 1 in Col), so when it lands on another column, it goes
+ * again with the column corrected by the difference, until Col is the one
+ * asked for. A column inside a wide character goes back to its start, so one
+ * correction can leave the cursor where it was; three in a row mean the line's
+ * end, and a column sent before means no column lands on the one asked for.
  * runs in run-code
  */
 const goto: PageFn<{ line: number; column: number; mod: string }> = async (page, a, lib) => {
@@ -29,22 +36,34 @@ const goto: PageFn<{ line: number; column: number; mod: string }> = async (page,
 	// There, drawn, and with focus in the editor, where Go to Line leaves it.
 	const done = (x: Awaited<ReturnType<typeof lib.editor>>) => x.ok && x.line === a.line && (!a.column || x.column === a.column) && x.text !== null && !!x.focused;
 	let now: Awaited<ReturnType<typeof lib.editor>> = before;
-	for (let tries = 0; tries < 2 && !done(now); tries++) {
+	let column = a.column;
+	let landed = 0;
+	const sent: number[] = [];
+	// Each correction about halves what is left on a line of wide characters: 12 reach column 1000.
+	for (let undrawn = 0, unmoved = 0; undrawn < 2 && unmoved < 3 && sent.length <= 12 && !sent.includes(column) && !done(now);) {
 		await lib.closeQuickInput();
-		const o = await lib.openQuickInput(a.mod + '+Shift+p', ':' + a.line + (a.column ? ':' + a.column : ''), 'the quick open');
+		const o = await lib.openQuickInput(a.mod + '+Shift+p', ':' + a.line + (column ? ':' + column : ''), 'the quick open');
 		if (!o.ok) { return o; }
+		// Landed: where asked, or on the line at another place than before this Go to Line.
+		const was = now.ok ? `${now.line}:${now.column}` : '';
+		const there = (x: typeof now) => done(x) || (x.ok && x.line === a.line && `${x.line}:${x.column}` !== was && x.text !== null && !!x.focused);
 		await page.keyboard.press('Enter');
 		now = await lib.editor();
-		for (let i = 0; i < 10 && !done(now); i++) { await lib.sleep(100); now = await lib.editor(); }
-		// Only a line not drawn is worth a second try.
-		if (!now.ok || now.line !== a.line || now.text !== null) { break; }
+		for (let i = 0; i < 10 && !there(now); i++) { await lib.sleep(100); now = await lib.editor(); }
+		if (!now.ok || now.line !== a.line) { break; }
+		if (now.text === null) { undrawn++; continue; }
+		if (!a.column || now.column === a.column) { break; }
+		unmoved = now.column === landed ? unmoved + 1 : 0;
+		landed = now.column;
+		sent.push(column);
+		column = Math.max(1, column + a.column - now.column);
 	}
 	if (!now.ok) { return now; }
 	const asked = a.line + (a.column ? ':' + a.column : '');
 	if (now.line !== a.line) { return { ...now, ok: false, error: `the cursor is at ${now.line}:${now.column}, not ${asked}; the file may have fewer lines` }; }
 	// Go to Line puts a column past the line's end at its end.
 	if (a.column && now.column !== a.column) {
-		const length = now.text?.length;
+		const length = now.text === null ? undefined : [...now.text].length;
 		return { ...now, ok: false, error: `the cursor is at ${now.line}:${now.column}, not ${asked}${length !== undefined && a.column > length + 1 ? `: line ${a.line} has only ${length} characters, so its last column is ${length + 1}` : ''}` };
 	}
 	if (now.text === null) { return { ...now, ok: false, error: `the cursor is on line ${a.line}, but the line is not drawn on screen after Go to Line twice` }; }

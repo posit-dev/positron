@@ -210,6 +210,11 @@ const cases: Case[] = [
 	{ name: 'editor goto past the end', run: ['editor.sh', 'goto', '999'], fail: true, check: () => logged('editor.sh -s=net1: FAILED goto 999: ') },
 	// Go to Line puts a column past the line's end at its end: that is a failure, and says how long the line is.
 	{ name: 'editor goto past the line end', run: ['editor.sh', 'goto', '2:80'], fail: true, check: o => includes(o.json!.error, 'has only 35 characters') },
+	// Go to Line counts an emoji or CJK character as 2 columns, the status bar as 1: the cursor still lands on the column asked for.
+	// 1:5 is right after both, where the first correction lands inside the second one and does not move the cursor.
+	{ name: 'editor type wide characters', run: ['editor.sh', 'type', '--at', '1:1', '# \u{1F600}\u6F22 ab '], check: o => includes(o.json!.text, '# \u{1F600}\u6F22 ab # drive-positron') },
+	{ name: 'editor goto a column after wide characters', run: ['editor.sh', 'goto', '1:5'], check: o => o.json!.column !== 5 && `column ${o.json!.column}` },
+	{ name: 'editor undo the wide characters', run: ['editor.sh', 'key', 'ControlOrMeta+z'], check: o => String(o.json!.text).includes('ab') && `text ${o.json!.text}` },
 	{ name: 'editor type --at', run: ['editor.sh', 'type', '--at', '1:1', '# smoke-at '], check: o => (o.json!.actedAt !== '1:1' && `acted at ${o.json!.actedAt}`) || includes(o.json!.text, '# smoke-at # drive-positron') },
 	{ name: 'editor key reports where', run: ['editor.sh', 'key', 'End'], check: o => (o.json!.actedAt !== '1:12' && `acted at ${o.json!.actedAt}`) },
 	// A key with nowhere to go is a no-op, said so; one that should select and selects nothing fails.
