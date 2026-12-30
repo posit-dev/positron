@@ -73,7 +73,8 @@ On macOS the window is hidden, so that it does not take focus from the user;
 everything here works the same without it. Pass `--show-window` when the user
 wants to watch, or when the scenario is about the native window itself
 (fullscreen, minimize, focus). On Windows and Linux the window shows unless you
-pass `--hidden-window` after the `--`.
+pass `--hidden-window` after the `--`. A hidden window works on Windows but
+draws only about one frame per second, so many steps take 2 to 4 times as long.
 
 The profile is a copy of `$POSITRON_DEV_USER_DATA_DIR` or `~/.positron-dev`,
 or of `--source-user-data-dir`. To avoid reading your own profile, make a
