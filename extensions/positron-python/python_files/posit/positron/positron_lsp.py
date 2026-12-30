@@ -989,7 +989,7 @@ def _handle_completion(
             or _RE_PARENTHESIZED_IMPORT.search(source_before_cursor)
         ):
             # Only modules and their members are useful here, and static analysis offers those
-            pass
+            return None
         else:
             # Namespace completions - always include these so users can use positional arguments
             # When inside a function call, don't filter by prefix to allow any namespace item
@@ -1735,6 +1735,8 @@ def _scan_code_char(text: str, pos: int, stack: list[_OpenContext]) -> int:
         # A prefix has at most two characters, plus one to check that it isn't part of a longer name
         is_format = _RE_FORMAT_STRING_PREFIX.search(text[max(0, pos - 3) : pos]) is not None
         start = pos + len(quote)
+        if len(quote) == 3 and _close_enclosing_string(quote, stack):
+            return start
         stack.append(_OpenString(quote, is_format, start))
         return start
     if stack:
@@ -1743,6 +1745,20 @@ def _scan_code_char(text: str, pos: int, stack: list[_OpenContext]) -> int:
         line_end = text.find("\n", pos)
         return len(text) if line_end < 0 else line_end
     return pos + 1
+
+
+def _close_enclosing_string(quote: str, stack: list[_OpenContext]) -> bool:
+    """Close the f-string that opened with `quote`, if one of its fields is still open.
+
+    Python 3.12+ allows the same quotes in a field, but with triple quotes, it's much more likely
+    that the field is half-typed, like in `f'''{x'''`. Reading them as a new string would swap
+    code and string text in the rest of the document.
+    """
+    for i, context in enumerate(stack):
+        if isinstance(context, _OpenString) and context.quote == quote:
+            del stack[i:]
+            return True
+    return False
 
 
 def _update_field_nesting(char: str, stack: list[_OpenContext]) -> None:

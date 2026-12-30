@@ -1348,6 +1348,9 @@ class TestCompletions:
             pytest.param('x = "df.groupby(', None, set(), id="call_text"),
             pytest.param('x = """\ndf.groupby(', None, set(), id="triple_quoted_call_text"),
             pytest.param('x = "a\\\r\nd', None, set(), id="crlf_continuation"),
+            pytest.param(
+                'x = f"""\n{1\n"""\n"""\nd', None, set(), id="docstring_after_unclosed_field"
+            ),
             pytest.param('f"{1:d', None, set(), id="format_spec"),
             pytest.param('f"{1:{2}d', None, set(), id="format_spec_after_nested_field"),
             pytest.param('f"{1:{2:03}d', None, set(), id="format_spec_after_nested_format_spec"),
@@ -1389,6 +1392,8 @@ class TestCompletions:
             pytest.param('f"{1:{d', id="format_spec_nested_field"),
             pytest.param('f"{1:{2:03}}" + d', id="after_nested_format_spec"),
             pytest.param('f"{1:{2:03" + d', id="after_unclosed_nested_format_spec"),
+            pytest.param('x = f"""\n{1\n"""\nd', id="after_unclosed_triple_quoted_field"),
+            pytest.param("x = f'''\n{[1\n'''\nd", id="after_unclosed_triple_quoted_bracket"),
             pytest.param('f"{[1][0:d', id="fstring_slice"),
             pytest.param('f"{(lambda: d', id="fstring_lambda"),
             pytest.param('f"{ {1: d', id="fstring_dict"),
@@ -1508,8 +1513,13 @@ class TestCompletions:
         ],
     )
     def test_no_names_in_import(self, source: str) -> None:
-        """Test that names from the session aren't offered in import statements."""
+        """Test that session names and magics aren't offered in import statements."""
         server = create_test_server({"df": 1})
+        assert server.shell is not None
+        cast("Mock", server.shell.magics_manager.lsmagic).return_value = {
+            "line": {"debug": None},
+            "cell": {"debug": None},
+        }
         text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
         assert self._completions(server, text_document) == []
 
