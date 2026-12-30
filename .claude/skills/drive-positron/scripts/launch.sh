@@ -1056,11 +1056,14 @@ elif [[ "$IS_WINDOWS" == "1" ]]; then
 		\$result.ProcessId
 	PSEOF
 
+	# Not $LOG_FILE: Windows locks a file bash redirects to, so while PowerShell
+	# is still exiting, cmd could not open it and the app would not start.
+	PS1_LOG="$RUN_DIR/launch-ps1.log"
 	PID=$(powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass \
-		-File "$(to_native_path "$APP_PS1")" 2>>"$LOG_FILE" | tr -d '\r' | tail -n 1)
+		-File "$(to_native_path "$APP_PS1")" 2>"$PS1_LOG" | tr -d '\r' | tail -n 1)
 	if [[ ! "$PID" =~ ^[0-9]+$ ]]; then
 		echo "[launch.sh] WMI launch did not return a PID. Log tail:" >&2
-		tail -n 80 "$LOG_FILE" >&2
+		tail -n 80 "$PS1_LOG" >&2
 		exit 1
 	fi
 	echo "[launch.sh] launched out-of-tree via WMI (wrapper PID $PID)" >&2
