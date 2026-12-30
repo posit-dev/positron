@@ -1045,7 +1045,8 @@ elif [[ "$IS_WINDOWS" == "1" ]]; then
 		# Names only, for debugging; the values may be secrets.
 		\$kept.Name | Set-Content -LiteralPath '$ENV_NAMES_NATIVE'
 		\$vars = [string[]]@(\$kept | ForEach-Object { "\$(\$_.Name)=\$(\$_.Value)" })
-		\$startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ EnvironmentVariables = \$vars }
+		# ShowWindow 0 hides cmd's console, which would take focus and stay open as long as the app.
+		\$startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ EnvironmentVariables = \$vars; ShowWindow = [uint16]0 }
 		\$result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create \`
 			-Arguments @{ CommandLine = 'cmd.exe /c "$APP_CMD_NATIVE"'; ProcessStartupInformation = \$startup }
 		if (\$result.ReturnValue -ne 0) {
