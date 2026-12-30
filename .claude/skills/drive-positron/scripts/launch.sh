@@ -1060,7 +1060,7 @@ elif [[ "$IS_WINDOWS" == "1" ]]; then
 	# is still exiting, cmd could not open it and the app would not start.
 	PS1_LOG="$RUN_DIR/launch-ps1.log"
 	PID=$(powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass \
-		-File "$(to_native_path "$APP_PS1")" 2>"$PS1_LOG" | tr -d '\r' | tail -n 1)
+		-File "$(to_native_path "$APP_PS1")" 2>"$PS1_LOG" | tr -d '\r' | tail -n 1) || true  # set -e would exit before the check below reports the error
 	if [[ ! "$PID" =~ ^[0-9]+$ ]]; then
 		echo "[launch.sh] WMI launch did not return a PID. Log tail:" >&2
 		tail -n 80 "$PS1_LOG" >&2
