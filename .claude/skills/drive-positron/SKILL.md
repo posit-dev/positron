@@ -384,6 +384,7 @@ A finding that depends on one of these is about the harness, not the product:
 
 - **Attach reports `connect ECONNREFUSED`:** the app exited after opening CDP.
   Read `logFile`.
+- **A hidden instance stops answering:** a native dialog may be waiting on the real screen, such as after picking a deleted folder in Open Recent. Ask the user to dismiss it, or stop the instance with `stop.sh`.
 - **`listen EINVAL`, or an IPC path over 103 characters (macOS, Linux):** the
   run-directory base is too long. Unset `$POSITRON_LAUNCH_TMP` or shorten it.
 - **Snapshot refs disappear:** look for a modal dialog in a screenshot, then
