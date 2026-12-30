@@ -1299,6 +1299,7 @@
             "pyright.disableLanguageServices": true,
             "pyright.disableOrganizeImports": true,
             "pyrefly.commentFoldingRanges": true,
+            "pyrefly.ipythonUriSchemes": ["inmemory"],
             "python.analysis.completeFunctionParens": true
         },
         "debuggers": [
