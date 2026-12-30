@@ -26,6 +26,7 @@ import asyncio
 import contextlib
 import enum
 import inspect
+import keyword
 import logging
 import os
 import re
@@ -85,16 +86,6 @@ class PositronHover:
 _RE_STATEMENT_SPLIT = re.compile(r"[;\n]")
 """Split source code by statement separators (semicolons or newlines)"""
 
-_RE_DICT_KEY_ACCESS = re.compile(r'(\w[\w\.]*)\s*\[\s*(["\'])([^"\']*)?$')
-"""Dict/DataFrame subscript access: e.g. `obj["key` or `a.b['prefix`
-
-Groups: (1) expression, (2) quote char, (3) optional key prefix"""
-
-_RE_DOUBLE_BRACKET_KEY_ACCESS = re.compile(r'(\w[\w\.]*)\s*\[\s*\[\s*(?:.*,\s*)?(["\'])([^"\']*)?$')
-"""DataFrame multi-column select: e.g. `df[["col` or `df[["a", "col`
-
-Groups: (1) expression, (2) quote char, (3) optional key prefix"""
-
 _RE_INT_KEY_ACCESS = re.compile(r"(\w[\w\.]*)\s*\[\s*(\d*)$")
 """Integer-key subscript access: e.g. `obj[` or `obj[12`
 
@@ -105,18 +96,24 @@ _RE_DOTTED_IDENTIFIER = re.compile(r"([\w\.]+)$")
 
 Group: (1) dotted name"""
 
-_RE_KWARG_VALUE = re.compile(r"\w+\s*=\s*[^\s,]*$")
-"""Keyword argument with value started: e.g. `x=1` or `x=val` at end"""
+_RE_ITEM_START = re.compile(
+    r"(?:\s|\\|#.*\n)*(?:(?P<keyword>\w+)\s*=(?!=)(?:\s|\\|#.*\n)*)?\*?[bfrtu]{0,2}", re.IGNORECASE
+)
+"""Text between the start of an item in brackets and a value that starts there: `by=`, or usually nothing
 
-_RE_KWARG_NAME = re.compile(r"(\w+)\s*=")
-"""Keyword argument name before `=`: e.g. `key=`
+This covers line breaks, comments, `*` unpacking, and the prefix of a string.
 
-Group: (1) parameter name"""
+Group: keyword argument name"""
 
-_RE_PARTIAL_PARAM = re.compile(r"(?:^|,\s*)(\w+)$")
-"""Partial parameter name at start or after comma: e.g. `, par`
+_RE_KEYWORD_ARGUMENT = re.compile(r"(?:\s|\\|#.*\n)*(\w+)\s*=(?!=)")
+"""Start of a keyword argument with a value: `by=`
 
-Group: (1) partial name"""
+Group: (1) keyword argument name"""
+
+_RE_PARTIAL_ARGUMENT = re.compile(r"(?:\s|\\|#.*\n)*(\w*)")
+"""Argument that can still become a keyword argument name, since it's only a partial word
+
+Group: (1) partial name, possibly empty"""
 
 _RE_TRAILING_WORD = re.compile(r"(\w*)$")
 """Trailing word characters (partial identifier being typed)
@@ -136,24 +133,14 @@ _RE_STRING_LITERAL = re.compile(r'(["\'])([^"\']*)?$')
 
 Groups: (1) quote char, (2) optional string content"""
 
-_RE_STRING_SCAN = re.compile(r"\\(?:\r\n|[^{}])|[\"'#()\[\]{}:\n]")
-"""Characters that can change whether the text after them is code or string content
+_RE_STRING_SCAN = re.compile(r"\\(?:\r\n|[^{}])|[\"'#()\[\]{}:,\n]")
+"""Characters that can change which string, bracket, or item in brackets the text after them is in
 
 A backslash escapes the next character or CRLF line ending, except for braces: `rf"\\{x}"` has a
 replacement field."""
 
 _RE_FORMAT_STRING_PREFIX = re.compile(r"(?<!\w)(?:[ft]r?|r[ft])$", re.IGNORECASE)
 """Prefix before the opening quote of an f-string or t-string"""
-
-_RE_KWARG_TRAILING = re.compile(r"(\w+)\s*=\s*$")
-"""Keyword argument `name=` at end with no value started
-
-Group: (1) keyword name"""
-
-_RE_DOTTED_IDENTIFIER_WS = re.compile(r"([\w\.]+)\s*$")
-"""Trailing dotted identifier with optional trailing whitespace
-
-Group: (1) dotted name"""
 
 _RE_ALIAS_GETENV = re.compile(r"^(\w+)\.getenv$")
 """Static detection of `<alias>.getenv`
@@ -210,12 +197,26 @@ _RE_ANNOTATION_BEFORE = re.compile(r":\s*$")
 _ANY_POSITIONAL = -1
 """Sentinel for variadic positional parameters (e.g., polars `select(*exprs)`)."""
 
+_ANY_KEYWORD = "**"
+"""Sentinel for arbitrary keyword parameters (e.g., polars `select(**named_exprs)`)."""
+
+
+@enum.unique
+class _ColForm(enum.Enum):
+    """Where column names go in an argument."""
+
+    NAME = enum.auto()  # `"col"`
+    NAMES = enum.auto()  # `"col"` or `["col1", "col2"]`
+    KEYS = enum.auto()  # `{"col": ...}`
+    FIRST_IN_TUPLE = enum.auto()  # `("col", ...)`
+
 
 class _ColParam(NamedTuple):
     """Parameter that accepts column names in a DataFrame method."""
 
     name: str
     pos: int | None
+    form: _ColForm = _ColForm.NAMES
 
 
 class _StringContext(NamedTuple):
@@ -259,10 +260,30 @@ def _get_document_line(
     return _DocumentContext(document=document, line=line)
 
 
+_PANDAS_AGG_PARAMS = [
+    _ColParam("func", 0, _ColForm.KEYS),
+    _ColParam(_ANY_KEYWORD, None, _ColForm.FIRST_IN_TUPLE),
+]
+
+_PANDAS_FORMAT_PARAMS = [
+    _ColParam("columns", None),
+    _ColParam("col_space", None, _ColForm.KEYS),
+    _ColParam("formatters", None, _ColForm.KEYS),
+]
+
 _PANDAS_COLUMN_METHODS: dict[str, list[_ColParam]] = {
+    "agg": _PANDAS_AGG_PARAMS,
+    "aggregate": _PANDAS_AGG_PARAMS,
+    "asof": [_ColParam("subset", 1)],
+    "astype": [_ColParam("dtype", 0, _ColForm.KEYS)],
+    "boxplot": [_ColParam("column", 0), _ColParam("by", 1)],
     "groupby": [_ColParam("by", 0)],
+    "hist": [_ColParam("column", 0), _ColParam("by", 1)],
     "sort_values": [_ColParam("by", 0)],
     "drop": [_ColParam("labels", 0), _ColParam("columns", None)],
+    "dropna": [_ColParam("subset", None)],
+    "fillna": [_ColParam("value", 0, _ColForm.KEYS)],
+    "isin": [_ColParam("values", 0, _ColForm.KEYS)],
     "set_index": [_ColParam("keys", 0)],
     "merge": [
         _ColParam("on", None),
@@ -280,6 +301,7 @@ _PANDAS_COLUMN_METHODS: dict[str, list[_ColParam]] = {
         _ColParam("values", 0),
         _ColParam("index", None),
         _ColParam("columns", None),
+        _ColParam("aggfunc", 3, _ColForm.KEYS),
     ],
     "melt": [_ColParam("id_vars", 0), _ColParam("value_vars", 1)],
     "nlargest": [_ColParam("columns", 1)],
@@ -289,22 +311,85 @@ _PANDAS_COLUMN_METHODS: dict[str, list[_ColParam]] = {
     "get": [_ColParam("key", 0)],
     "pop": [_ColParam("item", 0)],
     "join": [_ColParam("on", None)],
+    "reindex": [_ColParam("columns", None)],
+    "rename": [
+        _ColParam("mapper", 0, _ColForm.KEYS),
+        _ColParam("columns", None, _ColForm.KEYS),
+    ],
+    "replace": [_ColParam("to_replace", 0, _ColForm.KEYS)],
     "resample": [_ColParam("on", None)],
+    "round": [_ColParam("decimals", 0, _ColForm.KEYS)],
     "filter": [_ColParam("items", None)],
+    "to_csv": [_ColParam("columns", None)],
+    "to_excel": [_ColParam("columns", None)],
+    "to_hdf": [_ColParam("data_columns", None)],
+    "to_html": _PANDAS_FORMAT_PARAMS,
+    "to_latex": [_ColParam("columns", None), _ColParam("formatters", None, _ColForm.KEYS)],
+    "to_parquet": [_ColParam("partition_cols", None)],
+    "to_records": [_ColParam("column_dtypes", 1, _ColForm.KEYS)],
+    "to_sql": [_ColParam("dtype", None, _ColForm.KEYS)],
+    "to_stata": [
+        _ColParam("convert_dates", None, _ColForm.KEYS),
+        _ColParam("variable_labels", None, _ColForm.KEYS),
+        _ColParam("convert_strl", None),
+        _ColParam("value_labels", None, _ColForm.KEYS),
+    ],
+    "to_string": _PANDAS_FORMAT_PARAMS,
+    "to_xml": [_ColParam("attr_cols", None), _ColParam("elem_cols", None)],
+    "transform": [_ColParam("func", 0, _ColForm.KEYS)],
 }
-"""Pandas DataFrame methods whose string arguments are column names."""
+"""Pandas DataFrame methods with arguments that contain column names."""
+
+_POLARS_EXPR_PARAMS = [
+    _ColParam("exprs", _ANY_POSITIONAL),
+    _ColParam(_ANY_KEYWORD, None, _ColForm.NAME),
+]
 
 _POLARS_COLUMN_METHODS: dict[str, list[_ColParam]] = {
-    "select": [_ColParam("exprs", _ANY_POSITIONAL)],
-    "group_by": [_ColParam("by", _ANY_POSITIONAL)],
+    "bottom_k": [_ColParam("by", None)],
+    "cast": [_ColParam("dtypes", 0, _ColForm.KEYS)],
+    "select": _POLARS_EXPR_PARAMS,
+    "select_seq": _POLARS_EXPR_PARAMS,
+    "group_by": [
+        _ColParam("by", _ANY_POSITIONAL),
+        _ColParam(_ANY_KEYWORD, None, _ColForm.NAME),
+    ],
+    "group_by_dynamic": [_ColParam("index_column", 0), _ColParam("group_by", None)],
     "sort": [_ColParam("by", 0)],
     "drop": [_ColParam("columns", _ANY_POSITIONAL)],
+    "drop_nans": [_ColParam("subset", 0)],
+    "drop_nulls": [_ColParam("subset", 0)],
     "join": [
         _ColParam("on", None),
         _ColParam("left_on", None),
         _ColParam("right_on", None),
     ],
+    "join_asof": [
+        _ColParam("on", None),
+        _ColParam("left_on", None),
+        _ColParam("right_on", None),
+        _ColParam("by", None),
+        _ColParam("by_left", None),
+        _ColParam("by_right", None),
+    ],
+    "map_columns": [_ColParam("column_names", 0)],
+    "n_unique": [_ColParam("subset", 0)],
+    "rename": [_ColParam("mapping", 0, _ColForm.KEYS)],
+    "rolling": [_ColParam("index_column", 0), _ColParam("group_by", None)],
+    "rows_by_key": [_ColParam("key", 0)],
+    "to_dummies": [_ColParam("columns", 0)],
+    "to_jax": [_ColParam("label", None), _ColParam("features", None)],
+    "to_torch": [_ColParam("label", None), _ColParam("features", None)],
+    "top_k": [_ColParam("by", None)],
     "unique": [_ColParam("subset", 0)],
+    "unnest": [_ColParam("columns", _ANY_POSITIONAL)],
+    "unstack": [_ColParam("columns", None)],
+    "update": [
+        _ColParam("on", 1),
+        _ColParam("left_on", None),
+        _ColParam("right_on", None),
+    ],
+    "upsample": [_ColParam("time_column", 0), _ColParam("group_by", None)],
     "explode": [_ColParam("columns", 0)],
     "unpivot": [_ColParam("on", 0), _ColParam("index", None)],
     "melt": [_ColParam("id_vars", 0), _ColParam("value_vars", 1)],
@@ -315,10 +400,18 @@ _POLARS_COLUMN_METHODS: dict[str, list[_ColParam]] = {
     ],
     "partition_by": [_ColParam("by", _ANY_POSITIONAL)],
     "get_column": [_ColParam("name", 0)],
-    "with_columns": [_ColParam("exprs", _ANY_POSITIONAL)],
+    "with_columns": _POLARS_EXPR_PARAMS,
+    "with_columns_seq": _POLARS_EXPR_PARAMS,
+    "write_excel": [
+        _ColParam("column_formats", None, _ColForm.KEYS),
+        _ColParam("column_widths", None, _ColForm.KEYS),
+        _ColParam("hidden_columns", None),
+    ],
+    "write_parquet": [_ColParam("partition_by", None)],
+    # Not `**constraints`, whose strings are values to compare with
     "filter": [_ColParam("predicates", _ANY_POSITIONAL)],
 }
-"""Polars DataFrame/LazyFrame methods whose string arguments are column names."""
+"""Polars DataFrame/LazyFrame methods with arguments that contain column names."""
 
 
 @enum.unique
@@ -913,42 +1006,20 @@ def _handle_completion(
     if not in_string_content and text_before_cursor.endswith(("'", '"')):
         return None
 
+    in_open_string = _is_in_open_string(open_contexts)
     in_attribute_position = _RE_ATTRIBUTE_POSITION.search(text_before_cursor) is not None
 
     # Check for parameter completion first (e.g., inside a function call like "f(")
-    if "(" in text_before_cursor and not in_string_content and not in_attribute_position:
-        param_items, inside_function_call = _get_parameter_completions(server, text_before_cursor)
-        if param_items:
-            items.extend(param_items)
-    else:
-        inside_function_call = False
+    if not in_string_content and not in_attribute_position:
+        items.extend(_get_parameter_completions(server, open_contexts, source_before_cursor))
 
-    # Check for dict key access pattern (e.g., x[" or x[')
-    # This includes DataFrame column access and environment variables
-    dict_key_match = _RE_DICT_KEY_ACCESS.search(text_before_cursor)
-    is_double_bracket = False
-    if not dict_key_match:
-        dict_key_match = _RE_DOUBLE_BRACKET_KEY_ACCESS.search(text_before_cursor)
-        is_double_bracket = dict_key_match is not None
-    if dict_key_match:
-        quote_char = dict_key_match.group(2)
-        # Check if there's already a closing quote after cursor
-        has_closing_quote = text_after_cursor.lstrip().startswith(quote_char)
-        items.extend(
-            _get_dict_key_completions(
-                server,
-                expr=dict_key_match.group(1),
-                prefix=dict_key_match.group(3) or "",
-                quote_char=quote_char,
-                has_closing_quote=has_closing_quote,
-                document=document,
-                exclude_dicts=is_double_bracket,
-            )
-        )
+    argument = (
+        _get_string_argument(open_contexts, source_before_cursor) if in_string_content else None
+    )
 
     # Check for integer key access pattern (e.g., x[ or x[12)
     int_key_match = _RE_INT_KEY_ACCESS.search(text_before_cursor)
-    if int_key_match and not dict_key_match and not in_string_content:
+    if int_key_match and not in_string_content:
         items.extend(
             _get_int_key_completions(
                 server,
@@ -958,33 +1029,34 @@ def _handle_completion(
         )
 
     if in_string_content:
-        # Check for os.getenv() completions (e.g., os.getenv(" or os.getenv(key=")
-        getenv_items = _get_getenv_completions(
-            server, text_before_cursor, text_after_cursor, document=document
+        # Check for keys, environment variables, and column names
+        string_items = _get_string_argument_completions(
+            server,
+            open_contexts[-1],
+            argument,
+            source_before_cursor=source_before_cursor,
+            text_after_cursor=text_after_cursor,
+            document=document,
         )
-        items.extend(getenv_items)
+        items.extend(string_items)
 
-        # Check for DataFrame column name completions in method calls
-        col_name_items = _get_column_name_completions(server, text_before_cursor, text_after_cursor)
-        items.extend(col_name_items)
-
-        # Check for path completions in bare string literals (not subscript access, not getenv, not columns)
-        if not dict_key_match and not getenv_items and not col_name_items:
+        # Check for path completions in other string literals, except in subscripts
+        if not string_items and not (argument and argument.bracket == "["):
             path_items = _get_path_completions(
                 server, text_before_cursor, text_after_cursor, params.position
             )
             if path_items:
                 _set_completion_priority(path_items)
                 return types.CompletionList(is_incomplete=False, items=path_items)
-    elif not dict_key_match and not int_key_match:
+    elif not int_key_match:
         if in_attribute_position:
             items.extend(_get_attribute_completions(server, text_before_cursor))
-        elif not open_contexts and trimmed_line.startswith(
+        elif not in_open_string and trimmed_line.startswith(
             (_LINE_MAGIC_PREFIX, _CELL_MAGIC_PREFIX)
         ):
             # Magic command completion only
             pass  # Will add magics below
-        elif not open_contexts and (
+        elif not in_open_string and (
             _RE_IMPORT_STATEMENT.search(text_before_cursor)
             or _RE_PARENTHESIZED_IMPORT.search(source_before_cursor)
         ):
@@ -998,7 +1070,7 @@ def _handle_completion(
                     server,
                     text_before_cursor,
                     text_after_cursor,
-                    filter_prefix=not inside_function_call,
+                    filter_prefix=not _is_inside_parens(open_contexts),
                 )
             )
 
@@ -1006,7 +1078,7 @@ def _handle_completion(
     is_completing_attribute = "." in trimmed_line
     has_whitespace = " " in trimmed_line
     has_string = '"' in trimmed_line or "'" in trimmed_line
-    if not (open_contexts or is_completing_attribute or has_whitespace or has_string):
+    if not (in_open_string or is_completing_attribute or has_whitespace or has_string):
         items.extend(_get_magic_completions(server, text_before_cursor))
 
     if items:
@@ -1015,62 +1087,32 @@ def _handle_completion(
 
 
 def _get_parameter_completions(
-    server: PositronLanguageServer, text_before_cursor: str
-) -> tuple[list[types.CompletionItem], bool]:
-    """Get parameter completions when inside a function call.
+    server: PositronLanguageServer, contexts: list[_OpenContext], source: str
+) -> list[types.CompletionItem]:
+    """Get parameter name completions when the cursor is at the start of a call's argument."""
+    call = contexts[-1] if contexts else None
+    if server.shell is None or not isinstance(call, _OpenBracket) or call.char != "(":
+        return []
 
-    Returns (items, inside_function_call) where inside_function_call
-    indicates whether the cursor is inside an enclosing parenthesis.
-    """
-    if server.shell is None:
-        return [], False
-
-    # Find if we're inside a function call
-    func_end = _find_enclosing_paren(text_before_cursor)
-    if func_end < 0:
-        return [], False
-
-    # Extract function name/expression
-    func_expr = text_before_cursor[:func_end].rstrip()
-    match = _RE_DOTTED_IDENTIFIER.search(func_expr)
-    if not match:
-        return [], True
-
-    func_name = match.group(1)
+    # Only the start of an argument can be a parameter name
+    partial_match = _RE_PARTIAL_ARGUMENT.fullmatch(source, call.item_starts[-1])
+    if not partial_match:
+        return []
+    partial_prefix = partial_match.group(1)
 
     # Safely resolve the callable
-    obj = _safe_resolve_expression(server.shell.user_ns, func_name)
+    obj = _safe_resolve_expression(
+        server.shell.user_ns, _get_accessed_expression(source, call) or ""
+    )
     if obj is None or not callable(obj):
-        return [], True
-
-    # Parse arguments section to understand context
-    args_text = text_before_cursor[func_end + 1 :]
-
-    # Skip parameter completions if we're inside a string literal
-    if _is_inside_string(args_text):
-        return [], True
-
-    # Check if cursor is right after an "=" sign (meaning we're typing a value, not a parameter name)
-    # Pattern: look for "word=" at the end, possibly with a value started
-    if _RE_KWARG_VALUE.search(args_text) and not args_text.rstrip().endswith(","):
-        # Cursor is positioned after "=" where a value should go, don't suggest parameters
-        return [], True
+        return []
 
     # Find all keyword arguments already provided (param=value)
-    already_provided = set()
-    # Match keyword arguments: word followed by = (but not at the very end being typed)
-    for match in _RE_KWARG_NAME.finditer(args_text):
-        param_name = match.group(1)
-        # Only add to already_provided if it's followed by something (value or comma)
-        # and not being currently typed
-        end_pos = match.end()
-        if end_pos < len(args_text):
-            already_provided.add(param_name)
-
-    # Check if we're currently typing a partial parameter name
-    # Look for a partial word at the end that doesn't have "=" after it
-    partial_match = _RE_PARTIAL_PARAM.search(args_text)
-    partial_prefix = partial_match.group(1) if partial_match else ""
+    already_provided = {
+        match.group(1)
+        for start in call.item_starts[:-1]
+        if (match := _RE_KEYWORD_ARGUMENT.match(source, start))
+    }
 
     items = []
     try:
@@ -1102,7 +1144,7 @@ def _get_parameter_completions(
         # Can't get signature for this callable
         pass
 
-    return items, True
+    return items
 
 
 def _get_namespace_completions(
@@ -1583,63 +1625,62 @@ def _get_path_completions(
     return items
 
 
-def _get_getenv_completions(
-    server: PositronLanguageServer,
-    text_before_cursor: str,
-    text_after_cursor: str,
-    document: TextDocument | None = None,
-) -> list[types.CompletionItem]:
-    """Get environment variable completions for os.getenv() calls.
-
-    Provides completions for the 'key' parameter (first positional or key=)
-    but not for the 'default' parameter.
-    """
-    # Quick early exit: skip expensive parsing if "getenv" isn't in the text
-    if server.shell is None or "getenv" not in text_before_cursor:
-        return []
-
-    # Check if cursor is inside a string literal
-    sc = _parse_string_context(text_before_cursor)
-    if sc is None:
-        return []
-
-    # Check for keyword argument (e.g., "key=") - only complete for 'key', not 'default'
-    keyword_match = _RE_KWARG_TRAILING.search(sc.before_string)
-    if keyword_match and keyword_match.group(1) != "key":
-        return []
-
-    # Find the enclosing function call's opening parenthesis
-    func_paren_pos = _find_enclosing_paren(sc.before_string)
-    if func_paren_pos < 0:
-        return []
-
-    # Extract and validate the function name
-    func_match = _RE_DOTTED_IDENTIFIER_WS.search(sc.before_string[:func_paren_pos])
-    if not func_match or not func_match.group(1).endswith("getenv"):
-        return []
+def _is_getenv_key(
+    server: PositronLanguageServer, argument: _Argument, document: TextDocument
+) -> bool:
+    """Check if an argument is the key of an `os.getenv()` call, and not the default."""
+    if server.shell is None or argument.bracket != "(" or argument.containers:
+        return False
+    if not argument.expr.endswith("getenv"):
+        return False
+    if argument.keyword != "key" and (argument.keyword is not None or argument.position > 0):
+        return False
 
     # Verify it's actually os.getenv (from namespace or static import analysis)
-    func_name = func_match.group(1)
-    resolved = _safe_resolve_expression(server.shell.user_ns, func_name)
-    if resolved is not os.getenv:
-        # Try static analysis fallback
-        if document is not None:
-            os_imports = _parse_os_imports(document.source)
-            # Check if func_name is "<alias>.getenv" where alias maps to "os"
-            match = _RE_ALIAS_GETENV.match(func_name)
-            if not (match and os_imports.get(match.group(1)) == "os"):
-                return []
-        else:
-            return []
+    if _safe_resolve_expression(server.shell.user_ns, argument.expr) is os.getenv:
+        return True
+    match = _RE_ALIAS_GETENV.match(argument.expr)
+    return match is not None and _parse_os_imports(document.source).get(match.group(1)) == "os"
 
-    # For positional args, only complete the first argument (not 'default')
-    if not keyword_match:
-        args_text = sc.before_string[func_paren_pos + 1 :]
-        if _count_arg_commas(args_text) > 0:
-            return []
 
-    has_closing_quote = text_after_cursor.lstrip().startswith(sc.quote_char)
-    return _make_env_var_completions(sc.prefix, sc.quote_char, has_closing_quote=has_closing_quote)
+def _get_string_argument_completions(
+    server: PositronLanguageServer,
+    string: _OpenContext,
+    argument: _Argument | None,
+    *,
+    source_before_cursor: str,
+    text_after_cursor: str,
+    document: TextDocument,
+) -> list[types.CompletionItem]:
+    """Get completions for a string based on the call or subscript that it's in."""
+    if argument is None or not isinstance(string, _OpenString):
+        return []
+
+    prefix = source_before_cursor[string.start :]
+    has_closing_quote = text_after_cursor.lstrip().startswith(string.quote)
+
+    # Subscripts, e.g. `x["` or `df[["a", "`
+    if argument.bracket == "[" and argument.position == 0:
+        containers = [container.char for container in argument.containers]
+        if containers not in ([], ["["]):
+            return []
+        return _get_dict_key_completions(
+            server,
+            expr=argument.expr,
+            prefix=prefix,
+            quote_char=string.quote,
+            has_closing_quote=has_closing_quote,
+            document=document,
+            exclude_dicts=bool(containers),
+        )
+
+    if _is_getenv_key(server, argument, document):
+        return _make_env_var_completions(prefix, string.quote, has_closing_quote=has_closing_quote)
+
+    obj = _get_column_argument_dataframe(server, argument)
+    if obj is None:
+        return []
+    return _make_column_completions(obj, prefix, string.quote, has_closing_quote=has_closing_quote)
 
 
 def _find_enclosing_paren(text: str) -> int:
@@ -1686,16 +1727,24 @@ class _OpenString(NamedTuple):
     start: int  # position of the string's first character, after the opening quote
 
 
+class _OpenBracket(NamedTuple):
+    """Bracket in code that is still open at some point in the source."""
+
+    char: str  # `(`, `[`, or `{`
+    start: int  # position of the bracket
+    item_starts: list[int]  # where each comma-separated item starts, up to the current one
+
+
 class _Nesting(enum.Enum):
     """Part of an f-string replacement field that is still open at some point in the source."""
 
     FIELD = enum.auto()  # expression in a replacement field, e.g. after `f"{`
     FORMAT_SPEC = enum.auto()  # text after the field's colon, e.g. after `f"{x:`
-    BRACE = enum.auto()  # `{` inside the expression, e.g. a dict
-    BRACKET = enum.auto()  # `(` or `[` inside the expression
 
 
-_OpenContext = _OpenString | _Nesting
+_OpenContext = _OpenString | _OpenBracket | _Nesting
+
+_CLOSING_BRACKETS = {"(": ")", "[": "]", "{": "}"}
 
 
 def _scan_string_char(text: str, pos: int, string: _OpenString, stack: list[_OpenContext]) -> int:
@@ -1739,11 +1788,18 @@ def _scan_code_char(text: str, pos: int, stack: list[_OpenContext]) -> int:
             return start
         stack.append(_OpenString(quote, is_format, start))
         return start
-    if stack:
-        _update_field_nesting(char, stack)
-    elif char == "#":
+    if char == "#" and not _is_in_open_string(stack):
         line_end = text.find("\n", pos)
         return len(text) if line_end < 0 else line_end
+    context = stack[-1] if stack else None
+    if char in "([{":
+        stack.append(_OpenBracket(char, pos, [pos + 1]))
+    elif char in ")]}":
+        _close_bracket(char, stack)
+    elif char == "," and isinstance(context, _OpenBracket):
+        context.item_starts.append(pos + 1)
+    elif char == ":" and context is _Nesting.FIELD:
+        stack[-1] = _Nesting.FORMAT_SPEC
     return pos + 1
 
 
@@ -1761,20 +1817,21 @@ def _close_enclosing_string(quote: str, stack: list[_OpenContext]) -> bool:
     return False
 
 
-def _update_field_nesting(char: str, stack: list[_OpenContext]) -> None:
-    """Update the stack for a bracket or colon in a replacement field's expression."""
-    if char == "{":
-        stack.append(_Nesting.BRACE)
-    elif char in "([":
-        stack.append(_Nesting.BRACKET)
-    elif char in ")]" and stack[-1] is _Nesting.BRACKET:
-        stack.pop()
-    elif char == "}":
-        # Also drop unclosed brackets, like in `f"{f(}"`
-        while stack.pop() is _Nesting.BRACKET:
-            pass
-    elif char == ":" and stack[-1] is _Nesting.FIELD:
-        stack[-1] = _Nesting.FORMAT_SPEC
+def _close_bracket(char: str, stack: list[_OpenContext]) -> None:
+    """Close the bracket or replacement field that `char` ends, and any unclosed brackets in it.
+
+    A closing bracket that doesn't match anything is ignored.
+    """
+    for i in range(len(stack) - 1, -1, -1):
+        context = stack[i]
+        if isinstance(context, _OpenBracket):
+            if _CLOSING_BRACKETS[context.char] == char:
+                del stack[i:]
+                return
+        else:
+            if context is _Nesting.FIELD and char == "}":
+                del stack[i:]
+            return
 
 
 def _close_single_line_strings(stack: list[_OpenContext]) -> None:
@@ -1790,9 +1847,9 @@ def _close_single_line_strings(stack: list[_OpenContext]) -> None:
 
 
 def _open_contexts(text: str) -> list[_OpenContext]:
-    """Return the strings, and nesting in their replacement fields, still open at the end of `text`.
+    """Return the strings, replacement fields, and brackets still open at the end of `text`.
 
-    They're ordered outermost first. The stack is empty in code that isn't in an f-string.
+    They're ordered outermost first.
     """
     stack: list[_OpenContext] = []
     pos = 0
@@ -1813,9 +1870,14 @@ def _open_contexts(text: str) -> list[_OpenContext]:
     return stack
 
 
-def _is_inside_string(text: str) -> bool:
-    """Check if cursor is anywhere inside an unclosed string literal."""
-    return bool(_open_contexts(text))
+def _is_in_open_string(contexts: list[_OpenContext]) -> bool:
+    """Check if cursor is in a string literal, including in an f-string expression."""
+    return any(isinstance(context, _OpenString) for context in contexts)
+
+
+def _is_inside_parens(contexts: list[_OpenContext]) -> bool:
+    """Check if cursor is anywhere inside parentheses, like those of a call."""
+    return any(isinstance(context, _OpenBracket) and context.char == "(" for context in contexts)
 
 
 def _is_in_string_content(contexts: list[_OpenContext]) -> bool:
@@ -1835,6 +1897,63 @@ def _is_last_quote_opening(contexts: list[_OpenContext], source: str) -> bool:
     if not isinstance(context, _OpenString) or len(context.quote) > 1:
         return False
     return not any(quote in source[context.start :] for quote in "\"'")
+
+
+class _Argument(NamedTuple):
+    """Place in a call or subscript where a value starts."""
+
+    bracket: str  # `(` for a call, `[` for a subscript
+    expr: str  # what is called or subscripted, e.g. `df.groupby`
+    position: int  # number of arguments before this one
+    keyword: str | None  # keyword argument name
+    containers: list[_OpenBracket]  # list, tuple, dict, or set the value is in, innermost first
+
+
+def _get_accessed_expression(source: str, bracket: _OpenBracket) -> str | None:
+    """Return the expression that a bracket calls or subscripts.
+
+    Returns None if the bracket starts a list, dict, set, or tuple, or groups an expression. If it
+    follows something other than a dotted name, like in `f()["key"]`, the result can't be resolved.
+    """
+    if bracket.char == "{":
+        return None
+    line_start = source.rfind("\n", 0, bracket.start) + 1
+    text = source[line_start : bracket.start].rstrip()
+    match = _RE_DOTTED_IDENTIFIER.search(text)
+    if match:
+        return None if keyword.iskeyword(match.group(1)) else match.group(1)
+    return "" if text.endswith((")", "]", "}", "'", '"')) else None
+
+
+def _get_string_argument(contexts: list[_OpenContext], source: str) -> _Argument | None:
+    """Return the call or subscript argument that the open string is in.
+
+    The string can be the whole argument, or an item or key in a list, tuple, dict, or set. Returns
+    None if it's anything else, like a dict value or an operand.
+    """
+    string = contexts[-1]
+    if not isinstance(string, _OpenString):
+        return None
+    value_start = string.start - len(string.quote)
+    containers: list[_OpenBracket] = []
+    for bracket in reversed(contexts[:-1]):
+        if not isinstance(bracket, _OpenBracket):
+            return None
+        match = _RE_ITEM_START.fullmatch(source, bracket.item_starts[-1], value_start)
+        if not match:
+            return None
+        expr = _get_accessed_expression(source, bracket)
+        if expr is not None:
+            return _Argument(
+                bracket=bracket.char,
+                expr=expr,
+                position=len(bracket.item_starts) - 1,
+                keyword=match["keyword"],
+                containers=containers,
+            )
+        containers.append(bracket)
+        value_start = bracket.start
+    return None
 
 
 def _is_series_like(obj: Any) -> bool:
@@ -1952,19 +2071,35 @@ def _dataframe_library(obj: Any) -> str | None:
     return None
 
 
-def _col_param_matches(
-    params: list[_ColParam],
-    kwarg_name: str | None,
-    positional_index: int,
-) -> bool:
-    """Check if any _ColParam matches the current argument position."""
-    for param in params:
-        if kwarg_name is not None:
-            if param.name == kwarg_name:
-                return True
-        elif param.pos == positional_index or param.pos == _ANY_POSITIONAL:
-            return True
+def _col_param_matches(param: _ColParam, argument: _Argument) -> bool:
+    """Check if a string in a method call's argument is a column name for this parameter."""
+    if argument.keyword is None:
+        if param.pos not in (argument.position, _ANY_POSITIONAL):
+            return False
+    elif param.name not in (argument.keyword, _ANY_KEYWORD):
+        return False
+
+    if not argument.containers:
+        return param.form in (_ColForm.NAME, _ColForm.NAMES)
+    if len(argument.containers) > 1:
+        return False
+    container = argument.containers[0]
+    if param.form is _ColForm.NAMES:
+        return container.char in "[("
+    if param.form is _ColForm.KEYS:
+        return container.char == "{"
+    if param.form is _ColForm.FIRST_IN_TUPLE:
+        return container.char == "(" and len(container.item_starts) == 1
     return False
+
+
+def _is_indexer_column(indexer: str, argument: _Argument) -> bool:
+    """Check if a string in a pandas `.loc` or `.at` subscript is in the column position."""
+    if indexer not in ("loc", "at") or argument.position != 1:
+        return False
+    containers = [container.char for container in argument.containers]
+    # `.at` only takes a single column
+    return not containers or (indexer == "loc" and containers == ["["])
 
 
 def _make_column_completions(
@@ -1986,17 +2121,15 @@ def _make_column_completions(
         return []
 
     for col in columns:
-        if col is None:
+        # Other types of names, like integers, don't match a string
+        if not isinstance(col, str) or not col.startswith(prefix):
             continue
-        col_str = str(col)
-        if not col_str.startswith(prefix):
-            continue
-        insert_text = col_str if has_closing_quote else f"{col_str}{quote_char}"
+        insert_text = col if has_closing_quote else f"{col}{quote_char}"
         items.append(
             types.CompletionItem(
-                label=col_str,
+                label=col,
                 kind=types.CompletionItemKind.Field,
-                sort_text=f"0{col_str}",
+                sort_text=f"0{col}",
                 detail="column",
                 insert_text=insert_text,
             )
@@ -2004,72 +2137,28 @@ def _make_column_completions(
     return items
 
 
-def _get_column_name_completions(
-    server: PositronLanguageServer,
-    text_before_cursor: str,
-    text_after_cursor: str,
-) -> list[types.CompletionItem]:
-    """Get column name completions for DataFrame method calls.
+def _get_column_argument_dataframe(
+    server: PositronLanguageServer, argument: _Argument
+) -> Any | None:
+    """Return the DataFrame whose column names go in this argument, if any.
 
-    Detects patterns like `df.groupby("col")` or `df.sort_values(by="col")`
-    and provides column name completions from the DataFrame.
+    Handles method calls, like `df.groupby("col")`, and indexers, like `df.loc[:, "col"]`.
     """
-    if server.shell is None or "(" not in text_before_cursor or "." not in text_before_cursor:
-        return []
+    receiver_expr, _, name = argument.expr.rpartition(".")
+    if server.shell is None or not receiver_expr:
+        return None
 
-    # Check if cursor is inside a string literal
-    sc = _parse_string_context(text_before_cursor)
-    if sc is None:
-        return []
-
-    # Check for keyword argument (e.g., "by=")
-    keyword_match = _RE_KWARG_TRAILING.search(sc.before_string)
-    kwarg_name = keyword_match.group(1) if keyword_match else None
-
-    # Find the enclosing function call's opening parenthesis
-    func_paren_pos = _find_enclosing_paren(sc.before_string)
-    if func_paren_pos < 0:
-        return []
-
-    # Extract receiver.method before the opening paren
-    func_match = _RE_DOTTED_IDENTIFIER_WS.search(sc.before_string[:func_paren_pos])
-    if not func_match:
-        return []
-
-    dotted_name = func_match.group(1)
-    last_dot = dotted_name.rfind(".")
-    if last_dot < 0:
-        return []
-
-    receiver_expr = dotted_name[:last_dot]
-    method_name = dotted_name[last_dot + 1 :]
-
-    # Resolve the receiver object
     obj = _safe_resolve_expression(server.shell.user_ns, receiver_expr)
-    if obj is None:
-        return []
+    if obj is None or not _is_dataframe_like(obj):
+        return None
 
-    # Check if it's a DataFrame and get the library
-    library = _dataframe_library(obj)
-    if library is None or not _is_dataframe_like(obj):
-        return []
+    is_pandas = _dataframe_library(obj) == "pandas"
+    if argument.bracket == "[":
+        return obj if is_pandas and _is_indexer_column(name, argument) else None
 
-    # Look up the method in the library-specific dict
-    method_dict = _PANDAS_COLUMN_METHODS if library == "pandas" else _POLARS_COLUMN_METHODS
-    col_params = method_dict.get(method_name)
-    if col_params is None:
-        return []
-
-    # Determine positional index and check parameter match
-    args_text = sc.before_string[func_paren_pos + 1 :]
-    positional_index = _count_arg_commas(args_text)
-    if not _col_param_matches(col_params, kwarg_name, positional_index):
-        return []
-
-    has_closing_quote = text_after_cursor.lstrip().startswith(sc.quote_char)
-    return _make_column_completions(
-        obj, sc.prefix, sc.quote_char, has_closing_quote=has_closing_quote
-    )
+    methods = _PANDAS_COLUMN_METHODS if is_pandas else _POLARS_COLUMN_METHODS
+    params = methods.get(name, [])
+    return obj if any(_col_param_matches(param, argument) for param in params) else None
 
 
 def _get_magic_completions(
