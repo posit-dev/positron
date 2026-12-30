@@ -94,7 +94,10 @@ python-env-tools/**/*.md
 pythonExtensionApi/**
 
 # --- Start Positron ---
-# Webpack writes the bundle to dist/. In a dev checkout, out/ holds tsc and test
+esbuild*.mts
+# The type check of a release build writes this.
+**/*.tsbuildinfo
+# esbuild writes the bundle to dist/. In a dev checkout, out/ holds tsc and test
 # output, and the caches below hold tool output. A local release build shipped
 # them. See https://github.com/posit-dev/positron/issues/16695.
 out/**

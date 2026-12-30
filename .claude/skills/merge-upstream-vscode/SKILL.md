@@ -245,6 +245,12 @@ In 1.149 this meant deleting `issue-triage.lock.yml`, `pr-workspace-images.yml`,
 `pr-pnpm-store.yml`, `pr-ripple.yml`, `rulesets.yml` and
 `pwb-dependency-audit.yml`.
 
+`scripts/pwb-dependency-audit.sh`, which only that last workflow used, is
+deleted too. Keep it deleted: it updates the dependencies of upstream projects.
+Positron uses `scripts/dependency-audit.mts`. If the merge changes the "Lockfile
+refresh" section of `.claude/commands/review-upstream-merge.md`, do not bring
+back the step that runs the deleted script.
+
 Positron doesn't use Azure Pipelines either. Changes under `build/azure-pipelines/` need no attention.
 
 ## Upstream Additions Positron Doesn't Use

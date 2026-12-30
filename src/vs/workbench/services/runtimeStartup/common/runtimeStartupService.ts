@@ -158,8 +158,8 @@ export interface IRuntimeStartupService {
 	 */
 	readonly languageIds: readonly string[];
 
-	/** Fires when `languageIds` changes. */
-	readonly onDidChangeLanguageIds: Event<void>;
+	/** Fires with the new `languageIds` when they change. */
+	readonly onDidChangeLanguageIds: Event<readonly string[]>;
 
 	/**
 	 * Whether the workspace has affiliated runtimes.

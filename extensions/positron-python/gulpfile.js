@@ -102,22 +102,6 @@ gulp.task('checkNativeDependencies', (done) => {
     done();
 });
 
-const webpackEnv = { NODE_OPTIONS: '--max_old_space_size=9096' };
-
-async function buildWebPackForDevOrProduction(configFile, configNameForProductionBuilds) {
-    if (configNameForProductionBuilds) {
-        await buildWebPack(configNameForProductionBuilds, ['--config', configFile], webpackEnv);
-    } else {
-        await spawnAsync('npm', ['run', 'webpack', '--', '--config', configFile, '--mode', 'production'], webpackEnv);
-    }
-}
-gulp.task('webpack', async () => {
-    // Build node_modules.
-    await buildWebPackForDevOrProduction('./build/webpack/webpack.extension.dependencies.config.js', 'production');
-    await buildWebPackForDevOrProduction('./build/webpack/webpack.extension.config.js', 'extension');
-    await buildWebPackForDevOrProduction('./build/webpack/webpack.extension.browser.config.js', 'browser');
-});
-
 gulp.task('addExtensionPackDependencies', async () => {
     await buildLicense();
     await addExtensionPackDependencies();
@@ -189,79 +173,6 @@ async function updateBuildNumber(args) {
     }
 }
 
-async function buildWebPack(webpackConfigName, args, env) {
-    // Remember to perform a case insensitive search.
-    const allowedWarnings = getAllowedWarningsForWebPack(webpackConfigName).map((item) => item.toLowerCase());
-    const stdOut = await spawnAsync(
-        'npm',
-        ['run', 'webpack', '--', ...args, ...['--mode', 'production', '--devtool', 'source-map']],
-        env,
-    );
-    // Strip ANSI color/style escape codes before parsing webpack output lines.
-    // Webpack colorizes output (e.g. "\u001b[1m\u001b[31mERROR\u001b[39m\u001b[22m in ..."),
-    // which would prevent startsWith('ERROR in') / startsWith('WARNING in') from matching.
-    // eslint-disable-next-line no-control-regex
-    const stripAnsi = (str) => str.replace(/\u001b\[[0-9;]*m/g, '');
-    const stdOutLines = stdOut
-        .split(os.EOL)
-        .map((item) => stripAnsi(item).trim())
-        .filter((item) => item.length > 0);
-    // Remember to perform a case insensitive search.
-    const warnings = stdOutLines
-        .filter((item) => item.startsWith('WARNING in '))
-        .filter(
-            (item) =>
-                allowedWarnings.findIndex((allowedWarning) =>
-                    item.toLowerCase().startsWith(allowedWarning.toLowerCase()),
-                ) === -1,
-        );
-    const errors = stdOutLines.some((item) => item.startsWith('ERROR in'));
-    if (errors) {
-        throw new Error(`Errors in ${webpackConfigName}, \n${warnings.join(', ')}\n\n${stdOut}`);
-    }
-    if (warnings.length > 0) {
-        throw new Error(
-            `Warnings in ${webpackConfigName}, Check gulpfile.js to see if the warning should be allowed., \n\n${stdOut}`,
-        );
-    }
-}
-function getAllowedWarningsForWebPack(buildConfig) {
-    switch (buildConfig) {
-        case 'production':
-            return [
-                'WARNING in asset size limit: The following asset(s) exceed the recommended size limit (244 KiB).',
-                'WARNING in entrypoint size limit: The following entrypoint(s) combined asset size exceeds the recommended limit (244 KiB). This can impact web performance.',
-                'WARNING in webpack performance recommendations:',
-                'WARNING in ./node_modules/encoding/lib/iconv-loader.js',
-                'WARNING in ./node_modules/any-promise/register.js',
-                'WARNING in ./node_modules/diagnostic-channel-publishers/dist/src/azure-coretracing.pub.js',
-                'WARNING in ./node_modules/applicationinsights/out/AutoCollection/NativePerformance.js',
-            ];
-        case 'extension':
-            return [
-                'WARNING in ./node_modules/encoding/lib/iconv-loader.js',
-                'WARNING in ./node_modules/any-promise/register.js',
-                'remove-files-plugin@1.4.0:',
-                'WARNING in ./node_modules/diagnostic-channel-publishers/dist/src/azure-coretracing.pub.js',
-                'WARNING in ./node_modules/applicationinsights/out/AutoCollection/NativePerformance.js',
-            ];
-        case 'debugAdapter':
-            return [
-                'WARNING in ./node_modules/vscode-uri/lib/index.js',
-                'WARNING in ./node_modules/diagnostic-channel-publishers/dist/src/azure-coretracing.pub.js',
-                'WARNING in ./node_modules/applicationinsights/out/AutoCollection/NativePerformance.js',
-            ];
-        case 'browser':
-            return [
-                'WARNING in asset size limit: The following asset(s) exceed the recommended size limit (244 KiB).',
-                'WARNING in entrypoint size limit: The following entrypoint(s) combined asset size exceeds the recommended limit (244 KiB). This can impact web performance.',
-                'WARNING in webpack performance recommendations:',
-            ];
-        default:
-            throw new Error('Unknown WebPack Configuration');
-    }
-}
-
 gulp.task('verifyBundle', async () => {
     const matches = await glob.sync(path.join(__dirname, '*.vsix'));
     if (!matches || matches.length === 0) {
@@ -271,7 +182,6 @@ gulp.task('verifyBundle', async () => {
     }
 });
 
-gulp.task('prePublishBundle', gulp.series('webpack'));
 gulp.task('checkDependencies', gulp.series('checkNativeDependencies'));
 gulp.task('prePublishNonBundle', gulp.series('compile'));
 

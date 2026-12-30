@@ -5,6 +5,7 @@
 
 import * as nls from '../../../../nls.js';
 import * as perf from '../../../../base/common/performance.js';
+import { equals } from '../../../../base/common/arrays.js';
 import { Disposable, DisposableMap, IDisposable } from '../../../../base/common/lifecycle.js';
 import { ILanguageService } from '../../../../editor/common/languages/language.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -207,14 +208,17 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	// The language packs; a map of language ID to a list of extensions that provide the language.
 	private readonly _languagePacks: Map<string, Array<ExtensionIdentifier>> = new Map();
 
-	private readonly _onDidChangeLanguageIds = this._register(new Emitter<void>());
+	private readonly _onDidChangeLanguageIds = this._register(new Emitter<readonly string[]>());
 	readonly onDidChangeLanguageIds = this._onDidChangeLanguageIds.event;
 
-	// Languages of registered runtimes, including ones with no `languageRuntimes` contribution.
-	private readonly _runtimeLanguageIds = new Set<string>();
+	// The language IDs as of the last `onDidChangeLanguageIds` event.
+	private _lastLanguageIds: readonly string[] = [];
 
 	get languageIds(): readonly string[] {
-		return [...new Set([...this._languagePacks.keys(), ...this._runtimeLanguageIds])];
+		return [...new Set([
+			...this._languagePacks.keys(),
+			...this._languageRuntimeService.registeredRuntimes.map(runtime => runtime.languageId),
+		])].sort();
 	}
 
 	// The set of encountered languages.
@@ -571,14 +575,9 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 
 		// When a runtime is registered, check to see if we need to auto-start it.
 		this._register(this._languageRuntimeService.onDidRegisterRuntime(runtime => {
-			if (!this._runtimeLanguageIds.has(runtime.languageId)) {
-				this._runtimeLanguageIds.add(runtime.languageId);
-				if (!this._languagePacks.has(runtime.languageId)) {
-					this._onDidChangeLanguageIds.fire();
-				}
-			}
+			// Language IDs are updated even while auto-start is suppressed.
+			this.updateLanguageIds();
 
-			// Language IDs are tracked above even while auto-start is suppressed.
 			if (this._suppressRegistrationAutoStart) {
 				return;
 			}
@@ -622,6 +621,7 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 		// When the recommended runtime goes away (e.g. its .venv is deleted),
 		// ask again rather than fall back to the first runtime in the picker.
 		this._register(this._languageRuntimeService.onDidUnregisterRuntime(runtimeId => {
+			this.updateLanguageIds();
 			for (const [languageId, recommended] of this._recommendedRuntimesByLanguageId) {
 				if (recommended.runtimeId === runtimeId) {
 					this.markRecommendationStale(languageId);
@@ -663,7 +663,7 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 				this.startupAfterTrust();
 			}
 
-			this._onDidChangeLanguageIds.fire();
+			this.updateLanguageIds();
 		}));
 
 		// This handler is required so session names persist
@@ -1006,6 +1006,15 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 		}
 	}
 
+	/** Fires `onDidChangeLanguageIds` if the language IDs changed since it last fired. */
+	private updateLanguageIds(): void {
+		const languageIds = this.languageIds;
+		if (!equals(languageIds, this._lastLanguageIds)) {
+			this._lastLanguageIds = languageIds;
+			this._onDidChangeLanguageIds.fire(languageIds);
+		}
+	}
+
 	/**
 	 * Whether any extension provides language runtimes for the given language.
 	 * The `languageRuntimes` contribution is read when extensions are scanned,
@@ -1015,9 +1024,7 @@ export class RuntimeStartupService extends Disposable implements IRuntimeStartup
 	 * @param languageId The language identifier.
 	 */
 	public hasLanguageRuntimeProvider(languageId: string): boolean {
-		return this._languagePacks.has(languageId)
-			|| this._languageRuntimeService.registeredRuntimes.some(
-				runtime => runtime.languageId === languageId);
+		return this.languageIds.includes(languageId);
 	}
 
 	/**

@@ -37,4 +37,4 @@ pytest-timeout
 pytest-describe
 
 # for pytest-ruff related tests
-pytest-ruff
+pytest-ruff>=0.6

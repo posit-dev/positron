@@ -5,7 +5,7 @@ output: html_document
 
 ## Basic Console Output
 
-```{r basicconsole}
+```{r}
 x <- 1:10
 y <- round(rnorm(10, x, 1), 2)
 df <- data.frame(x, y)

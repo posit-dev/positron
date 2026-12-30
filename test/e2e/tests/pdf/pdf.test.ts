@@ -11,14 +11,14 @@ test.use({
 });
 
 function getPdfFrame(page: Page): FrameLocator {
-	return page.frameLocator('.webview').frameLocator('#active-frame').frameLocator('#pdf-frame');
+	return page.frameLocator('.webview').frameLocator('#active-frame');
 }
 
 test.describe('PDF Viewer', {
-	tag: [tags.WEB, tags.PDF]
+	tag: [tags.WEB, tags.WIN, tags.PDF]
 }, () => {
 
-	test('Can open and close PDF file', { tag: [tags.WIN] }, async function ({ openDataFile, page, app }) {
+	test('Can open and close PDF file', async function ({ openDataFile, page, app }) {
 		await openDataFile('data-files/pdf/sample-local-pdf.pdf');
 
 		const sampleText = getPdfFrame(page).locator('span', { hasText: 'Sample PDF' });
@@ -30,27 +30,19 @@ test.describe('PDF Viewer', {
 		expect(filenames.length).toBe(0);
 	});
 
-	// No @:win: the print path opens a native OS dialog that hangs the Windows worker
-	test('Can print PDF file', async function ({ openDataFile, page, hotKeys }) {
-		// pdf.js captures window.print at load; the real one opens a dialog that blocks the renderer
-		await page.addInitScript(() => {
-			if (location.pathname.endsWith('/pdfjs/web/viewer.html')) {
-				window.print = () => { document.documentElement.dataset.printCalled = 'true'; };
-			}
-		});
-
+	test('Can print PDF file', async function ({ openDataFile, page, app }) {
 		await openDataFile('data-files/pdf/sample-local-pdf.pdf');
 
 		const pdfFrame = getPdfFrame(page);
 		await expect(pdfFrame.locator('span', { hasText: 'Sample PDF' })).toBeVisible({ timeout: 30000 });
 
-		// Secondary side bar hides the print button
-		await hotKeys.closeSecondarySidebar();
-		await pdfFrame.locator('#printButton').click();
+		// The real print opens a dialog that blocks the renderer; record the pages it would print instead
+		await pdfFrame.locator('html').evaluate(html => {
+			window.print = () => { html.dataset.printedPages = String(html.querySelectorAll('#printContainer img').length); };
+		});
+		await app.workbench.quickaccess.runCommand('pdfPreview.print');
 
-		// pdf.js only calls print after preparing every page. The "Preparing document"
-		// overlay closes as soon as print returns, so it can't be asserted reliably.
-		await expect(pdfFrame.locator('html[data-print-called]')).toBeAttached();
+		await expect(pdfFrame.locator('html')).toHaveAttribute('data-printed-pages', '3');
 	});
 
 });

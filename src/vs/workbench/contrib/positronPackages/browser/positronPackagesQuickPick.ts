@@ -394,6 +394,9 @@ class MultiStepInput {
 					this.cts?.cancel();
 					step = undefined;
 				} else {
+					// The step already removed its listeners, so a picker left
+					// open here would ignore Back and Escape.
+					this.current?.dispose();
 					throw err;
 				}
 			}

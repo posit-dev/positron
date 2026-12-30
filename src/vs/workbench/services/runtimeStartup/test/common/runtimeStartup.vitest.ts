@@ -981,15 +981,22 @@ describe('RuntimeStartupService - cache-aware discovery', () => {
 	});
 
 	describe('languageIds', () => {
-		it('includes a language registered only through the runtime API, and fires once', () => {
+		it('tracks a language registered only through the runtime API, firing only on changes', () => {
 			const svc = makeService();
-			const fired = vi.fn();
-			ctx.disposables.add(svc.onDidChangeLanguageIds(fired));
+			const initial = svc.languageIds;
+			const fired: (readonly string[])[] = [];
+			ctx.disposables.add(svc.onDidChangeLanguageIds(ids => fired.push(ids)));
 			const runtimeService = ctx.get(ILanguageRuntimeService);
 			ctx.disposables.add(runtimeService.registerRuntime(metadata({ runtimeId: 'zig-1', languageId: 'zig' })));
 			ctx.disposables.add(runtimeService.registerRuntime(metadata({ runtimeId: 'zig-2', languageId: 'zig' })));
-			expect(svc.languageIds).toContain('zig');
-			expect(fired).toHaveBeenCalledTimes(1);
+			const withZig = [...initial, 'zig'].sort();
+			expect(svc.languageIds).toEqual(withZig);
+			runtimeService.unregisterRuntime('zig-1');
+			expect(fired).toEqual([withZig]);
+
+			runtimeService.unregisterRuntime('zig-2');
+			expect(svc.languageIds).toEqual(initial);
+			expect(fired).toEqual([withZig, initial]);
 		});
 	});
 

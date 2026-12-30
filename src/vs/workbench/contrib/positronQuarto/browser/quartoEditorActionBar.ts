@@ -11,6 +11,7 @@ import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextke
 import { ResourceContextKey } from '../../../common/contextkeys.js';
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
+import { CONTEXT_ACTIVE_CUSTOM_EDITOR_ID } from '../../customEditor/common/customEditor.js';
 import { QUARTO_INLINE_OUTPUT_ENABLED, QUARTO_LANGUAGE_IDS } from '../common/positronQuartoConfig.js';
 import { QuartoCommandId } from './quartoCommands.js';
 import { IQuartoKernelManager } from './quartoKernelManager.js';
@@ -20,6 +21,39 @@ import { IQuartoKernelManager } from './quartoKernelManager.js';
 // kernel status widget (see comment in positronQuarto.contribution.ts).
 export const QUARTO_LANG_WHEN = ContextKeyExpr.or(
 	...QUARTO_LANGUAGE_IDS.map(id => ContextKeyExpr.equals(ResourceContextKey.LangId.key, id))
+);
+
+/**
+ * The custom editor id of the Quarto extension's visual editor.
+ */
+const QUARTO_VISUAL_EDITOR_ID = 'quarto.visualEditor';
+
+/**
+ * Hides a control in the Quarto visual editor, for commands that need a code
+ * editor. The visual editor is a custom editor over the same .qmd resource, so
+ * it shares the source editor's resourceLangId. activeCustomEditorId is set
+ * per editor group, so a source editor beside a visual editor keeps its
+ * controls.
+ */
+export const QUARTO_NOT_VISUAL_EDITOR_WHEN = CONTEXT_ACTIVE_CUSTOM_EDITOR_ID.notEqualsTo(QUARTO_VISUAL_EDITOR_ID);
+
+/**
+ * Shows inline output controls only in the source editor. The visual editor
+ * does not support inline output (see posit-dev/positron#14067).
+ */
+export const QUARTO_INLINE_OUTPUT_SOURCE_EDITOR_WHEN = ContextKeyExpr.and(
+	QUARTO_INLINE_OUTPUT_ENABLED,
+	QUARTO_NOT_VISUAL_EDITOR_WHEN,
+);
+
+/**
+ * When the Quarto kernel status badge shows in an editor pane's action bar.
+ * Uses the per-pane lang-id check (see QUARTO_LANG_WHEN) and hides in the
+ * visual editor, where the kernel actions do nothing.
+ */
+export const QUARTO_KERNEL_STATUS_WHEN = ContextKeyExpr.and(
+	QUARTO_INLINE_OUTPUT_SOURCE_EDITOR_WHEN,
+	QUARTO_LANG_WHEN,
 );
 
 // Preview is offered more broadly than the other Quarto actions.
@@ -61,7 +95,8 @@ MenuRegistry.appendMenuItem(MenuId.PositronQuartoEditorActionBarMenu, {
 });
 
 // Inline-output-only items below. Distinct group names produce a visible
-// separator between sections in the dropdown.
+// separator between sections in the dropdown. They hide in the visual editor,
+// where only Run All stays, so the factory renders a plain button.
 MenuRegistry.appendMenuItem(MenuId.PositronQuartoEditorActionBarMenu, {
 	command: {
 		id: QuartoCommandId.ClearAllOutputs,
@@ -69,7 +104,7 @@ MenuRegistry.appendMenuItem(MenuId.PositronQuartoEditorActionBarMenu, {
 	},
 	group: '1_clear',
 	order: 10,
-	when: QUARTO_INLINE_OUTPUT_ENABLED,
+	when: QUARTO_INLINE_OUTPUT_SOURCE_EDITOR_WHEN,
 });
 
 MenuRegistry.appendMenuItem(MenuId.PositronQuartoEditorActionBarMenu, {
@@ -79,7 +114,7 @@ MenuRegistry.appendMenuItem(MenuId.PositronQuartoEditorActionBarMenu, {
 	},
 	group: '2_collapse',
 	order: 10,
-	when: QUARTO_INLINE_OUTPUT_ENABLED,
+	when: QUARTO_INLINE_OUTPUT_SOURCE_EDITOR_WHEN,
 });
 
 MenuRegistry.appendMenuItem(MenuId.PositronQuartoEditorActionBarMenu, {
@@ -89,7 +124,7 @@ MenuRegistry.appendMenuItem(MenuId.PositronQuartoEditorActionBarMenu, {
 	},
 	group: '2_collapse',
 	order: 20,
-	when: QUARTO_INLINE_OUTPUT_ENABLED,
+	when: QUARTO_INLINE_OUTPUT_SOURCE_EDITOR_WHEN,
 });
 
 MenuRegistry.appendMenuItem(MenuId.PositronQuartoEditorActionBarMenu, {
@@ -99,7 +134,7 @@ MenuRegistry.appendMenuItem(MenuId.PositronQuartoEditorActionBarMenu, {
 	},
 	group: '3_console',
 	order: 10,
-	when: QUARTO_INLINE_OUTPUT_ENABLED,
+	when: QUARTO_INLINE_OUTPUT_SOURCE_EDITOR_WHEN,
 });
 
 // "Restart {Lang} and Clear All Outputs" - the title needs the active document's
@@ -155,7 +190,7 @@ class QuartoRestartMenuItemController extends Disposable implements IWorkbenchCo
 			},
 			group: '1_clear',
 			order: 20,
-			when: QUARTO_INLINE_OUTPUT_ENABLED,
+			when: QUARTO_INLINE_OUTPUT_SOURCE_EDITOR_WHEN,
 		});
 	}
 

@@ -7,7 +7,6 @@ import { expect } from 'chai';
 import * as path from 'path';
 import * as sinon from 'sinon';
 import { anything, when } from 'ts-mockito';
-import * as positron from 'positron';
 import * as vscode from 'vscode';
 import {
     listMissingPythonPackages,
@@ -61,18 +60,6 @@ suite('pythonMissingPackageProbe', () => {
 });
 
 suite('listMissingPythonPackages', () => {
-    function makePackage(name: string): positron.LanguageRuntimePackage {
-        return { id: name, name, displayName: name, version: '0' };
-    }
-
-    function makeManager(searchResults: Record<string, string[]>): IPackageManager {
-        return {
-            searchPackages: sinon
-                .stub()
-                .callsFake((query: string) => Promise.resolve((searchResults[query] ?? []).map(makePackage))),
-        } as unknown as IPackageManager;
-    }
-
     function makeSession(missing: string[]): PackageSession {
         return {
             metadata: { sessionId: 'python-1' },
@@ -92,7 +79,7 @@ suite('listMissingPythonPackages', () => {
     test('offers only missing imports that resolve to an installable distribution', async () => {
         const session = makeSession(['requests', 'garfblatz']);
         // requests resolves on PyPI; garfblatz does not (so it is never offered).
-        const manager = makeManager({ requests: ['requests'], garfblatz: [] });
+        const manager = makeResolvingManager(['requests']);
 
         const result = await listMissingPythonPackages(session, manager, { code: 'import requests' });
 
@@ -102,7 +89,7 @@ suite('listMissingPythonPackages', () => {
     test('resolves an import whose distribution name differs via the alias map', async () => {
         const session = makeSession(['cv2']);
         // There is no PyPI package named `cv2`; only the alias `opencv-python` resolves.
-        const manager = makeManager({ cv2: [], 'opencv-python': ['opencv-python'] });
+        const manager = makeResolvingManager(['opencv-python']);
 
         const result = await listMissingPythonPackages(session, manager, { code: 'import cv2' });
 
@@ -113,7 +100,7 @@ suite('listMissingPythonPackages', () => {
     test('does not offer an aliased import when its distribution is not in the repository', async () => {
         const session = makeSession(['cv2']);
         // Neither the import name nor its alias resolves (e.g. offline / restricted index).
-        const manager = makeManager({ cv2: [], 'opencv-python': [] });
+        const manager = makeResolvingManager([]);
 
         const result = await listMissingPythonPackages(session, manager, { code: 'import cv2' });
 
@@ -123,7 +110,7 @@ suite('listMissingPythonPackages', () => {
     test('passes the file directory as an import root so local modules resolve', async () => {
         const callMethod = sinon.stub().resolves([]);
         const session: PackageSession = { metadata: { sessionId: 'python-1' }, callMethod };
-        const manager = makeManager({});
+        const manager = makeResolvingManager([]);
 
         // Build the URI from a real path so the expected root is derived with the
         // same (platform-specific) filesystem semantics as the code under test.
@@ -143,7 +130,7 @@ suite('listMissingPythonPackages', () => {
     test('passes the file directory as an import root for vscode-remote URIs (web/remote)', async () => {
         const callMethod = sinon.stub().resolves([]);
         const session: PackageSession = { metadata: { sessionId: 'python-1' }, callMethod };
-        const manager = makeManager({});
+        const manager = makeResolvingManager([]);
 
         // In web/remote windows the workbench sends a `vscode-remote` URI rather
         // than `file`. Its path still maps to the kernel's filesystem, so the
@@ -175,7 +162,7 @@ suite('listMissingPythonPackages', () => {
         test('passes every directory up to the workspace folder as an import root', async () => {
             const callMethod = sinon.stub().resolves([]);
             const session: PackageSession = { metadata: { sessionId: 'python-1' }, callMethod };
-            const manager = makeManager({});
+            const manager = makeResolvingManager([]);
 
             const project = vscode.Uri.file(path.resolve('project')).fsPath;
             const notebooks = path.join(project, 'notebooks');
@@ -197,7 +184,7 @@ suite('listMissingPythonPackages', () => {
         test('walks up to the workspace folder for vscode-remote URIs (web/remote)', async () => {
             const callMethod = sinon.stub().resolves([]);
             const session: PackageSession = { metadata: { sessionId: 'python-1' }, callMethod };
-            const manager = makeManager({});
+            const manager = makeResolvingManager([]);
 
             // The remote extension host sees its workspace folders as `file` URIs,
             // while the document URI arrives as `vscode-remote`, so the folder only
@@ -226,7 +213,7 @@ suite('listMissingPythonPackages', () => {
         test('uses only the file directory when the file is outside every workspace folder', async () => {
             const callMethod = sinon.stub().resolves([]);
             const session: PackageSession = { metadata: { sessionId: 'python-1' }, callMethod };
-            const manager = makeManager({});
+            const manager = makeResolvingManager([]);
 
             const fileUri = vscode.Uri.file(path.join(path.resolve('elsewhere'), 'app.py'));
             when(mockedVSCodeNamespaces.workspace!.getWorkspaceFolder(anything())).thenReturn(undefined);
@@ -240,7 +227,7 @@ suite('listMissingPythonPackages', () => {
         test('passes no import roots for an untitled document', async () => {
             const callMethod = sinon.stub().resolves([]);
             const session: PackageSession = { metadata: { sessionId: 'python-1' }, callMethod };
-            const manager = makeManager({});
+            const manager = makeResolvingManager([]);
 
             const uri = vscode.Uri.from({ scheme: 'untitled', path: 'Untitled-1.qmd' });
 
@@ -305,9 +292,44 @@ suite('listMissingPythonPackages', () => {
         expect(resolvePackageName.calledWith('serial')).to.be.false;
     });
 
+    test('uses only the package manager alias when it has one for the import', async () => {
+        const session = makeSession(['cv2', 'lmdb', 'PIL']);
+        // `lmdb` exists, but the manager's alias says that it is a different package.
+        const manager = {
+            ...makeResolvingManager(['py-opencv', 'opencv-python', 'lmdb', 'Pillow']),
+            importAliases: { cv2: 'py-opencv', lmdb: 'python-lmdb' },
+        };
+
+        const result = await listMissingPythonPackages(session, manager, { code: 'import cv2, lmdb, PIL' });
+
+        expect(result).to.deep.equal([
+            { name: 'py-opencv', referencedName: 'cv2' },
+            { name: 'Pillow', referencedName: 'PIL' },
+        ]);
+    });
+
+    test('looks up missing imports at the same time, at most five at once, and keeps their order', async () => {
+        const modules = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+        let running = 0;
+        let mostRunning = 0;
+        const resolvePackageName = async (name: string) => {
+            running += 1;
+            mostRunning = Math.max(mostRunning, running);
+            // Later names answer first, so the order must not come from timing.
+            await new Promise((resolve) => setTimeout(resolve, 10 - modules.indexOf(name)));
+            running -= 1;
+            return name;
+        };
+        const manager = { resolvePackageName } as unknown as IPackageManager;
+
+        const result = await listMissingPythonPackages(makeSession(modules), manager, { code: 'import a' });
+
+        expect({ names: result.map((pkg) => pkg.name), mostRunning }).to.deep.equal({ names: modules, mostRunning: 5 });
+    });
+
     test('returns empty when there are no imports', async () => {
         const session = makeSession([]);
-        const manager = makeManager({});
+        const manager = makeResolvingManager([]);
 
         const result = await listMissingPythonPackages(session, manager, { code: 'x = 1\n' });
 

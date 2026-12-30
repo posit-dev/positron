@@ -3,8 +3,12 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
+import { Event } from '../../../../../base/common/event.js';
+import { IQuickInputService, IQuickPick, IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
+import { createLightTestContainer } from '../../../../../test/vitest/lightTestContainer.js';
+import { stubInterface } from '../../../../../test/vitest/stubInterface.js';
 import { ILanguageRuntimePackage } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
-import { environmentPackageCandidates, hoistExactMatch } from '../../browser/positronPackagesQuickPick.js';
+import { environmentPackageCandidates, hoistExactMatch, updatePackage } from '../../browser/positronPackagesQuickPick.js';
 
 describe('hoistExactMatch', () => {
 	const results = [
@@ -53,5 +57,35 @@ describe('environmentPackageCandidates', () => {
 			pkg('tornado', { bundled: true }),
 			pkg('six', { bundled: true, environmentVersion: '1.16.0' }),
 		])).toEqual([{ name: 'numpy' }, { name: 'six' }]);
+	});
+});
+
+describe('version step', () => {
+	const dispose = vi.fn();
+	const ctx = createLightTestContainer()
+		.stub(IQuickInputService, {
+			createQuickPick: (() => stubInterface<IQuickPick<IQuickPickItem, { useSeparators: false }>>({
+				onDidTriggerButton: Event.None,
+				onDidChangeSelection: Event.None,
+				onDidHide: Event.None,
+				show: () => { },
+				dispose,
+			})) as IQuickInputService['createQuickPick'],
+		})
+		.build();
+
+	it('closes the picker and reports the error when loading versions fails', async () => {
+		const performUpdate = vi.fn();
+
+		await expect(ctx.instantiationService.invokeFunction(accessor => updatePackage(
+			accessor,
+			async () => [],
+			async () => { throw new Error('connection failed'); },
+			performUpdate,
+			'polars',
+		))).rejects.toThrow('connection failed');
+
+		expect(dispose).toHaveBeenCalledOnce();
+		expect(performUpdate).not.toHaveBeenCalled();
 	});
 });

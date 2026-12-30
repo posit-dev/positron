@@ -267,6 +267,10 @@
 			"project": "vscode-workbench"
 		},
 		{
+			"name": "vs/workbench/contrib/positronWebviewPreloads",
+			"project": "vscode-workbench"
+		},
+		{
 			"name": "vs/workbench/contrib/positronPlotsEditor",
 			"project": "vscode-workbench"
 		},

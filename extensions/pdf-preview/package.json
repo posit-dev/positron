@@ -18,7 +18,8 @@
 		"Other"
 	],
 	"extensionKind": [
-		"ui"
+		"ui",
+		"workspace"
 	],
 	"capabilities": {
 		"virtualWorkspaces": true,
@@ -92,6 +93,11 @@
 				"title": "%command.saveAs%",
 				"category": "%command.category%",
 				"icon": "$(save-as)"
+			},
+			{
+				"command": "pdfPreview.print",
+				"title": "%command.print%",
+				"category": "%command.category%"
 			}
 		],
 		"menus": {
@@ -131,6 +137,10 @@
 				{
 					"command": "pdfPreview.saveAs",
 					"when": "activeCustomEditorId == 'vscode.pdfPreview'"
+				},
+				{
+					"command": "pdfPreview.print",
+					"when": "activeCustomEditorId == 'vscode.pdfPreview'"
 				}
 			],
 			"editor/title": [
@@ -153,6 +163,11 @@
 					"command": "pdfPreview.saveAs",
 					"when": "activeCustomEditorId == 'vscode.pdfPreview'",
 					"group": "navigation@13"
+				},
+				{
+					"command": "pdfPreview.print",
+					"when": "activeCustomEditorId == 'vscode.pdfPreview'",
+					"group": "1_pdfPreview@1"
 				}
 			]
 		},

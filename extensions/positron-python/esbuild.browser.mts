@@ -9,13 +9,21 @@ const srcDir = path.join(import.meta.dirname, 'src');
 const outDir = path.join(import.meta.dirname, 'dist');
 
 run({
-	platform: 'node',
+	platform: 'browser',
 	entryPoints: {
-		'extension': path.join(srcDir, 'extension.ts'),
+		'extension.browser': path.join(srcDir, 'client', 'browser', 'extension.ts'),
 	},
 	srcDir,
 	outdir: outDir,
 	additionalOptions: {
-		external: ['vscode', 'positron'],
+		tsconfig: path.join(import.meta.dirname, 'tsconfig.browser.json'),
+		define: {
+			// This replaces the shared `define`, so repeat its values.
+			'process.platform': JSON.stringify('web'),
+			'process.env': JSON.stringify({}),
+			'process.env.BROWSER_ENV': JSON.stringify('true'),
+			// constants.ts reads `__dirname` when it loads, and a web worker doesn't have it.
+			'__dirname': JSON.stringify('/'),
+		},
 	},
 }, process.argv);

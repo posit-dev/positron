@@ -8,6 +8,10 @@ import { EventBus, PDFFindController, PDFLinkService, PDFViewer } from 'pdfjs-di
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './index.css';
 
+// --- Start Positron ---
+// Inline PDFs in notebooks (`positronWebviewPreloadsService.ts`) also load this script and its
+// styles. They depend on the element ids and the messages used here, so update them together.
+// --- End Positron ---
 type ExtensionMessage =
 	| { readonly type: 'load'; readonly data: Uint8Array }
 	| { readonly type: 'message'; readonly text: string; readonly load?: number }
@@ -16,7 +20,10 @@ type ExtensionMessage =
 	| { readonly type: 'goToPage'; readonly page: string }
 	| { readonly type: 'goToSection'; readonly index: number }
 	| { readonly type: 'find'; readonly query: string; readonly again: boolean; readonly previous: boolean }
-	| { readonly type: 'findClose' };
+	| { readonly type: 'findClose' }
+	// --- Start Positron ---
+	| { readonly type: 'print' };
+// --- End Positron ---
 
 type Destination = string | unknown[];
 
@@ -183,8 +190,76 @@ window.addEventListener('message', ({ data }: MessageEvent<ExtensionMessage>) =>
 		case 'findClose':
 			eventBus.dispatch('findbarclose', { source: null });
 			break;
+		// --- Start Positron ---
+		case 'print':
+			void print();
+			break;
+		// --- End Positron ---
 	}
 });
+
+// --- Start Positron ---
+const printContainer = document.body.appendChild(document.createElement('div'));
+printContainer.id = 'printContainer';
+// The content security policy blocks inline styles, but not constructed style sheets
+const printStyle = new CSSStyleSheet();
+document.adoptedStyleSheets.push(printStyle);
+let printing = false;
+
+/**
+ * Prints the document. The viewer only draws the pages in view, so draw every page to an image at
+ * 150 DPI, the resolution pdf.js prints at. The paper has the size of the first page.
+ */
+async function print(): Promise<void> {
+	const pdfDocument = viewer.pdfDocument;
+	if (!pdfDocument || printing) {
+		return;
+	}
+	printing = true;
+	try {
+		const canvas = document.createElement('canvas');
+		for (let number = 1; number <= pdfDocument.numPages; number++) {
+			const page = await pdfDocument.getPage(number);
+			if (number === 1) {
+				const { width, height } = page.getViewport({ scale: 1 });
+				printStyle.replaceSync(`@page { size: ${width}pt ${height}pt; margin: 0; }`);
+			}
+			const viewport = page.getViewport({ scale: 150 / 72 });
+			canvas.width = viewport.width;
+			canvas.height = viewport.height;
+			await page.render({ canvas, viewport, intent: 'print' }).promise;
+			page.cleanup();
+			await addPrintImage(canvas);
+		}
+		window.print();
+	} catch (error) {
+		endPrint();
+		throw error;
+	}
+}
+
+async function addPrintImage(canvas: HTMLCanvasElement): Promise<void> {
+	const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve));
+	if (!blob) {
+		throw new Error('Unable to draw the page for printing');
+	}
+	const image = printContainer.appendChild(document.createElement('img'));
+	image.src = URL.createObjectURL(blob);
+	try {
+		await image.decode();
+	} finally {
+		URL.revokeObjectURL(image.src);
+	}
+}
+
+function endPrint(): void {
+	printContainer.replaceChildren();
+	printing = false;
+}
+
+// In some browsers, `window.print()` returns before the pages are printed
+window.addEventListener('afterprint', endPrint);
+// --- End Positron ---
 
 // Zoom with Ctrl or Cmd and the mouse wheel, which is also what pinching on a trackpad sends
 container.addEventListener('wheel', event => {

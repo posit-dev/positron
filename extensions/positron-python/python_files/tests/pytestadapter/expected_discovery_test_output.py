@@ -1702,7 +1702,7 @@ ruff_test_expected_output = {
                             "path": os.fspath(
                                 TEST_DATA_PATH / "folder_with_script" / "script_random.py"
                             ),
-                            "lineno": "",
+                            "lineno": "1",
                             "type_": "test",
                             "id_": get_absolute_test_id(
                                 "folder_with_script/script_random.py::ruff",
@@ -1726,7 +1726,7 @@ ruff_test_expected_output = {
                             "path": os.fspath(
                                 TEST_DATA_PATH / "folder_with_script" / "test_simple.py"
                             ),
-                            "lineno": "",
+                            "lineno": "1",
                             "type_": "test",
                             "id_": get_absolute_test_id(
                                 "folder_with_script/test_simple.py::ruff",

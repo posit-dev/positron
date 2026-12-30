@@ -5,7 +5,7 @@
 
 import * as React from 'react';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
-import { ContextKeyExpr, IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IWorkbenchContribution, registerWorkbenchContribution2, WorkbenchPhase } from '../../../common/contributions.js';
@@ -38,7 +38,6 @@ import {
 	QUARTO_INLINE_OUTPUT_ENABLED_KEY,
 	QUARTO_KERNEL_BUSY,
 	QUARTO_KERNEL_RUNNING,
-	QUARTO_LANGUAGE_IDS,
 	affectsQuartoConfig,
 	isQuartoDocument,
 	usingQuartoInlineOutput,
@@ -47,7 +46,6 @@ import { ILanguageRuntimeService, RuntimeStartupPhase } from '../../../services/
 import { MenuId } from '../../../../platform/actions/common/actions.js';
 import { PositronActionBarWidgetRegistry } from '../../../../platform/positronActionBar/browser/positronActionBarWidgetRegistry.js';
 import { QuartoKernelStatusBadge } from './QuartoKernelStatusBadge.js';
-import { ResourceContextKey } from '../../../common/contextkeys.js';
 
 // Import the configuration to ensure it's registered
 import '../common/positronQuartoConfig.js';
@@ -59,7 +57,7 @@ import './quartoEmbeddedFormatting.js';
 import './quartoHostCellLanguages.js';
 
 // Import editor action bar menu wiring to ensure it's registered
-import './quartoEditorActionBar.js';
+import { QUARTO_KERNEL_STATUS_WHEN } from './quartoEditorActionBar.js';
 
 // Import the Ask Assistant action to ensure it's registered
 import './QuartoAskAssistantAction.js';
@@ -380,20 +378,17 @@ PositronActionBarWidgetRegistry.registerWidget({
 	id: 'positronQuarto.kernelStatus',
 	menuId: MenuId.EditorActionsRight,
 	order: 100, // Rightmost position (same as notebook kernel status)
-	when: ContextKeyExpr.and(
-		QUARTO_INLINE_OUTPUT_ENABLED,
-		// Important: use the per-editor-group resourceLangId here, NOT the
-		// global IS_QUARTO_DOCUMENT context key. Widget `when` clauses are
-		// evaluated per editor pane, so global context keys leak visibility
-		// into unrelated panes (e.g. a notebook open beside a Quarto doc
-		// would show two kernel selectors). resourceLangId is set on each
-		// editor group's scoped context key service, so it correctly scopes
-		// the widget to only panes showing a Quarto file. Compare with the
-		// notebook kernel widget, which uses `activeEditor` -- also per-group.
-		ContextKeyExpr.or(
-			...QUARTO_LANGUAGE_IDS.map(id => ContextKeyExpr.equals(ResourceContextKey.LangId.key, id))
-		)
-	),
+	// Important: this uses the per-editor-group resourceLangId, NOT the
+	// global IS_QUARTO_DOCUMENT context key. Widget `when` clauses are
+	// evaluated per editor pane, so global context keys leak visibility
+	// into unrelated panes (e.g. a notebook open beside a Quarto doc
+	// would show two kernel selectors). resourceLangId is set on each
+	// editor group's scoped context key service, so it correctly scopes
+	// the widget to only panes showing a Quarto file. Compare with the
+	// notebook kernel widget, which uses `activeEditor` -- also per-group.
+	// It also hides the badge in the Quarto visual editor, which does not
+	// support inline output.
+	when: QUARTO_KERNEL_STATUS_WHEN,
 	selfContained: true,
 	componentFactory: (accessor) => {
 		return () => React.createElement(QuartoKernelStatusBadge, { accessor });

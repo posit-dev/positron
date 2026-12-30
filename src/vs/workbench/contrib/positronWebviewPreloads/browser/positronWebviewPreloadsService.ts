@@ -17,15 +17,22 @@ import { isWebviewDisplayMessage, getWebviewMessageType } from '../../../service
 import { IPositronNotebookInstance } from '../../positronNotebook/browser/IPositronNotebookInstance.js';
 import { NotebookCellsChangeType, NotebookTextModelChangedEvent } from '../../notebook/common/notebookCommon.js';
 import { IPositronIPyWidgetsService } from '../../../services/positronIPyWidgets/common/positronIPyWidgetsService.js';
-import { dirname } from '../../../../base/common/resources.js';
+import { dirname, joinPath, toLocalResource } from '../../../../base/common/resources.js';
 import { Schemas } from '../../../../base/common/network.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import * as path from '../../../../base/common/path.js';
+import { IFileService } from '../../../../platform/files/common/files.js';
+import { IExtensionService } from '../../../services/extensions/common/extensions.js';
+import { IPathService } from '../../../services/path/common/pathService.js';
+import { IWorkbenchEnvironmentService } from '../../../services/environment/common/environmentService.js';
+import { escape } from '../../../../base/common/strings.js';
+import { localize } from '../../../../nls.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { EditorOpenSource } from '../../../../platform/editor/common/editor.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { OpenWithEditorPicker } from '../../../services/editor/browser/openWithEditorPicker.js';
 import { URI } from '../../../../base/common/uri.js';
+
+/** The built-in extension whose viewer renders PDFs in notebook outputs. */
+const PDF_PREVIEW_EXTENSION_ID = 'vscode.pdf-preview';
 
 /**
  * Format of output from a notebook cell
@@ -88,7 +95,10 @@ export class PositronWebviewPreloadService extends Disposable implements IPositr
 		@IRuntimeSessionService private _runtimeSessionService: IRuntimeSessionService,
 		@IPositronNotebookOutputWebviewService private _notebookOutputWebviewService: IPositronNotebookOutputWebviewService,
 		@IPositronIPyWidgetsService private _positronIPyWidgetsService: IPositronIPyWidgetsService,
-		@ICommandService private _commandService: ICommandService,
+		@IFileService private _fileService: IFileService,
+		@IExtensionService private _extensionService: IExtensionService,
+		@IPathService private _pathService: IPathService,
+		@IWorkbenchEnvironmentService private _environmentService: IWorkbenchEnvironmentService,
 		@IEditorService private _editorService: IEditorService,
 		@IInstantiationService private _instantiationService: IInstantiationService,
 	) {
@@ -358,9 +368,9 @@ export class PositronWebviewPreloadService extends Disposable implements IPositr
 				? undefined
 				: dirname(instance.uri);
 
-			// Route HTML with an embedded PDF iframe through the PDF server. PDF
-			// webviews have their own cache and self-register with that server,
-			// so they are not reconciled here.
+			// Render HTML with an embedded PDF iframe with the PDF preview's
+			// viewer. PDF webviews have their own cache, so they are not
+			// reconciled here.
 			const pdfIframeInfo = extractPdfIframeInfo(rawHtml);
 			if (pdfIframeInfo) {
 				const existingWebview = this._pdfWebviewsByOutputId.get(outputId);
@@ -368,11 +378,9 @@ export class PositronWebviewPreloadService extends Disposable implements IPositr
 					return { preloadMessageType: 'display', webview: existingWebview };
 				}
 
-				// Untitled notebooks have no base URI, so notebookDir is empty and a
-				// relative PDF src cannot be resolved (it will 404). Only absolute
-				// PDF paths render for unsaved notebooks.
-				const notebookDir = rawHtmlBaseUri?.fsPath ?? '';
-				const webviewPromise = this._createPdfNotebookWebview(instance, outputId, pdfIframeInfo, notebookDir, rawHtmlBaseUri)
+				// Untitled notebooks have no base URI, so only absolute PDF paths
+				// render for them.
+				const webviewPromise = this._createPdfNotebookWebview(instance, outputId, pdfIframeInfo, rawHtmlBaseUri)
 					.catch(err => {
 						this._pdfWebviewsByOutputId.delete(outputId);
 						throw err;
@@ -456,15 +464,14 @@ export class PositronWebviewPreloadService extends Disposable implements IPositr
 		return { preloadMessageType: messageType };
 	}
 	/**
-	 * Create a webview that renders a PDF inline in a notebook cell using the
-	 * positron-pdf-server extension's full viewer with "Open With..." support.
+	 * Create a webview that renders a PDF inline in a notebook cell with the
+	 * viewer of the built-in PDF preview extension.
 	 */
 	private async _createPdfNotebookWebview(
 		instance: IPositronNotebookInstance,
 		outputId: string,
 		pdfInfo: { src: string; width?: string; height?: string },
-		notebookDir: string,
-		baseUri: URI | undefined,
+		notebookDirUri: URI | undefined,
 	): Promise<INotebookOutputWebview> {
 		// Track this output ID for cache cleanup when notebook is disposed.
 		const outputIds = this._outputIdsByNotebookId.get(instance.getId());
@@ -472,67 +479,53 @@ export class PositronWebviewPreloadService extends Disposable implements IPositr
 			outputIds.add(outputId);
 		}
 
-		// Resolve relative paths against the notebook's directory.
-		const pdfPath = path.isAbsolute(pdfInfo.src)
-			? pdfInfo.src
-			: path.join(notebookDir, pdfInfo.src);
-
-		// Call the pdf-server extension command to register the PDF and get a viewer URL.
-		// Tradeoff: the IDE theme is baked into the viewer URL here and the webview is
-		// cached per output, so switching the IDE theme leaves already-rendered PDFs
-		// stale until recompute. A full fix would subscribe to onDidChangeActiveColorTheme
-		// and refresh; left as a follow-up.
-		let result: { viewerUrl: string; pdfId: string } | undefined;
-		try {
-			result = await this._commandService.executeCommand<{ viewerUrl: string; pdfId: string }>(
-				'positron.pdfServer.getViewerUrl',
-				pdfPath
-			);
-		} catch {
-			// Extension not available or command failed.
-		}
-
-		if (!result) {
+		// Resolve relative paths against the notebook's directory. Absolute
+		// paths are on the machine the kernel runs on, which may be remote.
+		const pdfUri = (await this._pathService.path).isAbsolute(pdfInfo.src)
+			? toLocalResource(await this._pathService.fileURI(pdfInfo.src), this._environmentService.remoteAuthority, this._pathService.defaultUriScheme)
+			: notebookDirUri && joinPath(notebookDirUri, pdfInfo.src);
+		const pdfPreview = await this._extensionService.getExtension(PDF_PREVIEW_EXTENSION_ID);
+		if (!pdfUri || !pdfPreview) {
 			return this._notebookOutputWebviewService.createRawHtmlOutputWebview(
 				outputId,
-				`<p>Unable to render PDF: ${pdfInfo.src}</p>`,
-				baseUri
+				`<p>${escape(localize('positron.notebook.pdfUnavailable', "Unable to render PDF: {0}", pdfInfo.src))}</p>`,
+				notebookDirUri
 			);
 		}
 
 		const height = pdfInfo.height || '600';
 		const width = pdfInfo.width ? `${pdfInfo.width}px` : '100%';
 
+		// The page and its script come from the PDF preview extension, which
+		// shows the document it is sent in a 'load' message once it is 'ready'.
 		const html = `<!DOCTYPE html>
 <html>
 <head>
+<link rel="stylesheet" href="index.css">
 <style>
-	body, html { margin: 0; padding: 0; overflow: hidden; }
-	iframe { border: none; width: ${width}; height: ${height}px; display: block; }
+	/* The viewer styles follow the OS color scheme, which gives the page an opaque background when it differs from the theme */
+	:root { color-scheme: normal; }
+	body { margin: 0; padding: 0; position: relative; width: ${width}; max-width: 100%; height: ${height}px; }
+	#open-with { position: absolute; top: 8px; right: 16px; z-index: 1; border: 1px solid var(--vscode-button-secondaryBorder); border-radius: 2px; padding: 4px 8px; cursor: pointer; color: var(--vscode-button-secondaryForeground); --background: var(--vscode-button-secondaryBackground); /* Button colors can be transparent, so put them on an opaque one */ background: linear-gradient(var(--background), var(--background)) var(--vscode-editor-background); }
+	#open-with:hover { --background: var(--vscode-button-secondaryHoverBackground); }
+	/* An outline on the container would be behind the pages */
+	body:has(#viewerContainer:focus-visible)::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--vscode-focusBorder); pointer-events: none; }
 </style>
 </head>
 <body>
-<iframe id="pdf-frame" src="${result.viewerUrl}"></iframe>
+<div id="viewerContainer" tabindex="0"><div class="pdfViewer"></div></div>
+<div id="message" role="alert"></div>
+<button id="open-with">${escape(localize('positron.notebook.pdfOpenWith', "Open With..."))}</button>
 <script>
-	(function() {
-		var vscode = acquireVsCodeApi();
-		var expectedOrigin = new URL(${JSON.stringify(result.viewerUrl)}).origin;
-		window.addEventListener('message', function(event) {
-			if (event.origin !== expectedOrigin) { return; }
-			if (event.data && event.data.channel === 'pdf-open-with') {
-				vscode.postMessage({
-					__vscode_notebook_message: true,
-					type: 'positron-open-pdf-with',
-					path: ${JSON.stringify(pdfPath)}
-				});
-			}
-		});
-	})();
+	const vscode = acquireVsCodeApi();
+	document.getElementById('open-with').addEventListener('click', () => vscode.postMessage({ type: 'positron-open-pdf-with' }));
 </script>
+<script type="module" src="index.js"></script>
 </body>
 </html>`;
 
-		const webview = await this._notebookOutputWebviewService.createRawHtmlOutputWebview(outputId, html, baseUri);
+		const webview = await this._notebookOutputWebviewService.createRawHtmlOutputWebview(
+			outputId, html, joinPath(pdfPreview.extensionLocation, 'preview-out'));
 
 		// Tie disposables to the notebook's lifecycle, not the service singleton.
 		// The store is created in attachNotebookInstance, so its absence here is a
@@ -542,16 +535,27 @@ export class PositronWebviewPreloadService extends Disposable implements IPositr
 			throw new Error(`[PositronWebviewPreloadService]: Could not find disposables for notebook ${instance.getId()}`);
 		}
 
-		disposables.add(webview.webview.onMessage((event) => {
-			const msg = event.message;
-			if (msg?.__vscode_notebook_message && msg.type === 'positron-open-pdf-with' && msg.path) {
-				void this._openPdfWith(URI.file(msg.path));
+		const showMessage = (text: string) => webview.webview.postMessage({ type: 'message', text });
+		disposables.add(webview.webview.onMessage(async ({ message }) => {
+			switch (message?.type) {
+				case 'ready':
+					try {
+						const { value } = await this._fileService.readFile(pdfUri);
+						webview.webview.postMessage({ type: 'load', data: value.buffer });
+					} catch {
+						showMessage(localize('positron.notebook.pdfUnreadable', "Unable to read {0}.", pdfInfo.src));
+					}
+					break;
+				case 'error':
+					showMessage(localize('positron.notebook.pdfInvalid', "The file is not a valid PDF document."));
+					break;
+				case 'password':
+					showMessage(localize('positron.notebook.pdfPassword', "The PDF is protected with a password."));
+					break;
+				case 'positron-open-pdf-with':
+					void this._openPdfWith(pdfUri);
+					break;
 			}
-		}));
-
-		// Unregister the PDF from the HTTP server when the notebook is disposed.
-		disposables.add(toDisposable(() => {
-			this._commandService.executeCommand('positron.pdfServer.unregisterPdf', result.pdfId);
 		}));
 
 		return webview;

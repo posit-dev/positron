@@ -77,22 +77,6 @@ function updateExtensionPackageJSON(input: Stream, update: (data: any) => any): 
 }
 
 // --- Start Positron ---
-// Extensions that are still bundled with webpack instead of esbuild. Upstream
-// removed the webpack pathway from this file during their esbuild migration,
-// but positron-python still relies on it: its webpack config rewrites module
-// requests so dependencies like reflect-metadata are inlined into the bundle,
-// and its .vscodeignore excludes node_modules so those dependencies are not
-// otherwise shipped. Without webpack, release builds fail to activate the
-// extension at runtime ("Cannot find module 'reflect-metadata'").
-//
-// This is intentionally a hard-coded allowlist (not a generic file-existence
-// check) so that new extensions cannot accidentally adopt webpack. Remove this
-// list, the webpack branch in fromLocal, and fromLocalWebpack below once
-// positron-python is migrated to esbuild.
-const positronWebpackExtensions = new Set([
-	'positron-python',
-]);
-
 /**
  * Stages one copy of the DuckDB runtime in `extensions/node_modules`. Applies the
  * same `.moduleignore` filters as the shared production dependencies. See
@@ -139,15 +123,6 @@ function fromLocal(extensionPath: string, forWeb: boolean): Stream {
 
 	const hasEsbuild = fs.existsSync(path.join(extensionPath, esbuildConfigFileName));
 
-	// --- Start Positron ---
-	const webpackConfigFileName = forWeb
-		? 'extension-browser.webpack.config.js'
-		: 'extension.webpack.config.js';
-	const hasWebpack = !hasEsbuild
-		&& positronWebpackExtensions.has(path.basename(extensionPath))
-		&& fs.existsSync(path.join(extensionPath, webpackConfigFileName));
-	// --- End Positron ---
-
 	let input: Stream;
 	let isBundled = false;
 
@@ -161,11 +136,6 @@ function fromLocal(extensionPath: string, forWeb: boolean): Stream {
 				...typeCheckRoots.map(root => typeCheckExtensionStream(root, forWeb)),
 			);
 		isBundled = true;
-		// --- Start Positron ---
-	} else if (hasWebpack) {
-		input = fromLocalWebpack(extensionPath, webpackConfigFileName);
-		isBundled = true;
-		// --- End Positron ---
 	} else {
 		input = fromLocalNormal(extensionPath);
 	}
@@ -257,86 +227,12 @@ function fromLocalNormal(extensionPath: string): Stream {
 		.then(fileNames => {
 			createSequentialFileStream(extensionPath, fileNames.map(fileName => ({ path: fileName, localPath: path.join(extensionPath, fileName) }))).pipe(result);
 		})
-	// --- End Positron ---
+		// --- End Positron ---
 		.catch(err => result.emit('error', err));
 	// --- End PWB: from Positron ---
 
 	return result.pipe(createStatsStream(path.basename(extensionPath)));
 }
-
-// --- Start Positron ---
-// TEMPORARY: kept solely so positron-python can be bundled with webpack until
-// it is migrated to esbuild. See positronWebpackExtensions above. Delete this
-// function (and its caller) once that migration lands.
-//
-// Implementation notes: we deliberately spawn the extension's own webpack
-// install as a child process rather than require()-ing webpack from the repo
-// root. The root install ends up with an ajv-keywords/ajv version mismatch
-// (eslint pins ajv@6 at the root; webpack's schema-utils chain wants ajv@8)
-// that npm's hoister cannot resolve under the repo's legacy-peer-deps=true
-// setting. positron-python ships its own webpack 5 install where the tree is
-// internally consistent, so shelling out there sidesteps the problem entirely.
-function fromLocalWebpack(extensionPath: string, webpackConfigFileName: string): Stream {
-	const vsce = require('@vscode/vsce') as typeof import('@vscode/vsce');
-	const result = through();
-	const extensionName = path.basename(extensionPath);
-
-	// Invoke webpack's JS entry directly with the current Node binary rather
-	// than the .bin shim. Node >= 20.12 rejects spawning .cmd / .bat files
-	// without shell: true (CVE-2024-27980), which broke the Windows build when
-	// we shelled out to webpack.cmd. Running the .js file is cross-platform
-	// and avoids needing a shell.
-	const webpackJs = path.join(extensionPath, 'node_modules', 'webpack', 'bin', 'webpack.js');
-
-	if (!fs.existsSync(webpackJs)) {
-		setImmediate(() => result.emit('error', new Error(
-			`fromLocalWebpack: ${webpackJs} not found. Did you run 'pnpm install'?`
-		)));
-		return result.pipe(createStatsStream(extensionName));
-	}
-
-	// Spawn via spawnWithRetry (instead of cp.execFile) so a transient macOS
-	// `spawn EBADF` under a descriptor spike is retried rather than failing the
-	// build. See spawnRetry.ts.
-	spawnWithRetry(
-		process.execPath,
-		[webpackJs, '--config', webpackConfigFileName, '--mode', 'production', '--devtool', 'source-map'],
-		{ cwd: extensionPath, stdio: ['ignore', 'pipe', 'pipe'] }
-	).then(proc => new Promise<void>((resolve, reject) => {
-		let stderr = '';
-		proc.stdout?.on('data', data => {
-			fancyLog(`${ansiColors.green('webpacking')} ${extensionName}: ${data.toString('utf8').trimEnd()}`);
-		});
-		proc.stderr?.on('data', (data: Buffer) => {
-			stderr += data.toString('utf8');
-		});
-		proc.on('error', reject);
-		proc.on('close', code => {
-			if (code !== 0) {
-				fancyLog.error(stderr);
-				return reject(new Error(`webpack exited with code ${code} for ${extensionName}`));
-			}
-			fancyLog(`Bundled extension: ${ansiColors.yellow(path.join(extensionName, webpackConfigFileName))}`);
-			resolve();
-		});
-	})).then(() => {
-		// Webpack inlines runtime dependencies, so PackageManager.None keeps
-		// node_modules out of the packaged extension.
-		return listExtensionFiles({ cwd: extensionPath, packageManager: vsce.PackageManager.None });
-	}).then(fileNames => {
-		// Stream the files sequentially rather than eagerly opening a read
-		// stream for every file up front, matching fromLocalEsbuild and
-		// fromLocalNormal. Avoids exhausting the open-file limit (EMFILE/EBADF)
-		// when packaging extensions with many files. See posit-dev/positron#14998.
-		createSequentialFileStream(extensionPath, fileNames.map(fileName => ({ path: fileName, localPath: path.join(extensionPath, fileName) }))).pipe(result);
-	}).catch(err => {
-		console.error(extensionPath);
-		result.emit('error', err);
-	});
-
-	return result.pipe(createStatsStream(extensionName));
-}
-// --- End Positron ---
 
 /**
  * Returns whether the `.vscodeignore` of an extension packages the file at `filePath` (a path with

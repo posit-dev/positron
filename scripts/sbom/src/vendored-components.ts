@@ -42,22 +42,5 @@ export function getVendoredComponents(): VendoredComponents {
 		missing.push('duckdb-excel-extension');
 	}
 
-	// extensions/positron-pdf-server/scripts/download-pdfjs.ts
-	const pdfjsRange: string | undefined = readPackageJson('positron-pdf-server').devDependencies?.['pdfjs-dist'];
-	if (pdfjsRange) {
-		const pdfjsVersion = pdfjsRange.replace(/[^0-9.]/g, '');
-		components.push({
-			'bom-ref': `vendored-pdfjs-viewer@${pdfjsVersion}`,
-			type: 'library',
-			name: 'pdfjs-viewer',
-			version: pdfjsVersion,
-			purl: `pkg:github/mozilla/pdf.js@v${pdfjsVersion}`,
-			description: 'PDF.js viewer, downloaded into extensions/positron-pdf-server/pdfjs-dist',
-			externalReferences: [{ type: 'distribution', url: `https://github.com/mozilla/pdf.js/releases/tag/v${pdfjsVersion}` }]
-		});
-	} else {
-		missing.push('pdfjs-viewer');
-	}
-
 	return { components, missing };
 }

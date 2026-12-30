@@ -32,7 +32,7 @@ import { ISuggestionsRequest } from '../../positronNotebook/browser/AssistantPan
 import { IS_QUARTO_DOCUMENT, usingQuartoInlineOutput } from '../common/positronQuartoConfig.js';
 import { QUARTO_CATEGORY, QuartoCommandId } from './quartoCommands.js';
 import { IQuartoDocumentModelService } from './quartoDocumentModelService.js';
-import { QUARTO_LANG_WHEN } from './quartoEditorActionBar.js';
+import { QUARTO_LANG_WHEN, QUARTO_NOT_VISUAL_EDITOR_WHEN } from './quartoEditorActionBar.js';
 import { buildQuartoSuggestionsRequest } from './quartoSuggestions.js';
 
 // Localized strings.
@@ -120,7 +120,7 @@ class QuartoAskAssistantAction extends Action2 {
 				id: MenuId.EditorActionsLeft,
 				group: 'navigation',
 				order: 50,
-				when: ContextKeyExpr.and(QUARTO_LANG_WHEN, AI_ENABLED_WHEN)
+				when: ContextKeyExpr.and(QUARTO_LANG_WHEN, QUARTO_NOT_VISUAL_EDITOR_WHEN, AI_ENABLED_WHEN)
 			}
 		});
 	}
