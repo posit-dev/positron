@@ -47,6 +47,17 @@ export function setGlobalPaneHeaderSize(size: number): void {
 	globalPaneHeaderSize = size;
 }
 
+// --- Start Positron ---
+// Positron view panes need the header size to work out their body size, and
+// Modern UI changes it.
+/**
+ * Gets the header size used by all panes.
+ */
+export function getGlobalPaneHeaderSize(): number {
+	return globalPaneHeaderSize;
+}
+// --- End Positron ---
+
 /**
  * A Pane is a structured SplitView view.
  *

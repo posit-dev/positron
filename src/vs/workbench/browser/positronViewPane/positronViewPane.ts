@@ -4,6 +4,7 @@
  *--------------------------------------------------------------------------------------------*/
 import './media/positronFocusRing.css';
 import * as DOM from '../../../base/browser/dom.js';
+import { getGlobalPaneHeaderSize } from '../../../base/browser/ui/splitview/paneview.js';
 import { disposableTimeout } from '../../../base/common/async.js';
 import { DisposableStore } from '../../../base/common/lifecycle.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
@@ -107,9 +108,8 @@ export abstract class PositronViewPane extends ViewPane {
 	}
 
 	override layout(size: number): void {
-		// Remember the last layout size. Subtract 22 for the height of the header panel
-		// TODO: Figure out how to get the height of the header panel dynamically
-		this._lastLayoutSize = size - 22;
+		// Remember the last layout size, less the header's.
+		this._lastLayoutSize = size - getGlobalPaneHeaderSize();
 
 		super.layout(size);
 	}

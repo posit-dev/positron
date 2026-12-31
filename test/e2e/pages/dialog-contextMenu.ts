@@ -101,9 +101,15 @@ export class ContextMenu {
 
 					// Either selects the menu item or dismisses the tooltip
 					await menuItem.press('Enter');
-					if (await menuItem.isVisible()) {
+
+					// Wait for the close before deciding to click: an accepted menu stays
+					// visible for its close animation, and a click aimed at that fading item
+					// retries with no timeout of its own, outliving this loop.
+					const closed = await expect(this.contextMenu).toBeHidden({ timeout: 2000 }).then(() => true, () => false);
+					if (!closed) {
 						// Tooltip must have been blocking and now we click
-						await menuItem.click();
+						await menuItem.click({ timeout: 2000 });
+						await expect(this.contextMenu).toBeHidden({ timeout: 2000 });
 					}
 				}, 'trigger, hover, and click menu item').toPass({ timeout: 10000 });
 			}
