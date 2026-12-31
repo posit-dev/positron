@@ -10,6 +10,9 @@ import VinylFile from 'vinyl';
 import { layoutRoots } from '../npm/dirs.ts';
 import { getHoistedLocations } from './pnpmHoist.ts';
 import { getImporterId, getLockfileFolder, getSnapshotKey, readPnpmLockfile, type PnpmLockfile } from './pnpmLock.ts';
+// --- Start Positron ---
+import { addLinkedProjects, getLinkedProjectNodeModules } from './positronLinkedProjects.ts';
+// --- End Positron ---
 const root = fs.realpathSync(path.dirname(path.dirname(import.meta.dirname)));
 
 /**
@@ -270,6 +273,10 @@ export function getMixedInDistroDependencies(folder: string, distroFolder: strin
 export function getProductionDependencies(folderPath: string): IProductionDependency[] {
 	const realFolderPath = fs.realpathSync(folderPath);
 	const result = getPnpmProductionDependencies(realFolderPath);
+	// --- Start Positron ---
+	// Add the ai-lib packages, which the walk skips.
+	addLinkedProjects(result, realFolderPath, getInstallRoot(realFolderPath), getPnpmProductionDependencies);
+	// --- End Positron ---
 	// Account for distro npm dependencies. The lockfile doesn't know them, so they are taken from
 	// where the mixin put them (npm listed them there as extraneous packages).
 	const relativeFolderPath = path.relative(root, realFolderPath);
@@ -300,6 +307,12 @@ export function toPackagedLayout(dependencies: readonly IProductionDependency[])
 			moved.set(dependency.source, [...moved.get(dependency.source) ?? [], dependency]);
 		}
 	}
+	// --- Start Positron ---
+	// Files in a folder without destinations are dropped.
+	for (const nodeModules of getLinkedProjectNodeModules(dependencies)) {
+		moved.set(nodeModules, []);
+	}
+	// --- End Positron ---
 	if (moved.size === 0) {
 		return through();
 	}

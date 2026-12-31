@@ -301,4 +301,10 @@ lightningcss-linux-x64-gnu/**
 lightningcss-linux-x64-musl/**
 lightningcss-win32-arm64-msvc/**
 lightningcss-win32-x64-msvc/**
+
+# The ai-lib packages ship from their checkout. The app only loads their dist/.
+ai-{config,credentials,provider-bridge}/src/**
+ai-{config,credentials,provider-bridge}/tsconfig.json
+ai-{config,credentials,provider-bridge}/tsconfig.tsbuildinfo
+ai-provider-bridge/oxlint.config.json
 # --- End Positron ---
