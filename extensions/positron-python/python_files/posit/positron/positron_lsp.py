@@ -244,6 +244,58 @@ def _parse_string_context(
     )
 
 
+class _PartialKey(NamedTuple):
+    """Dictionary key, column name, or similar that is being typed in a string."""
+
+    text: str  # text typed so far
+    quote: str  # opening quote (' or ")
+    has_closing_quote: bool
+    insert_range: types.Range  # text typed so far, in the client's units
+    replace_range: types.Range  # that, plus the rest of the word after the cursor
+
+    def with_closing_quote(self, key: str) -> str:
+        """Add the closing quote to a key, unless there already is one."""
+        return key if self.has_closing_quote else f"{key}{self.quote}"
+
+    def complete(self, key: str) -> types.InsertReplaceEdit:
+        """Return the edit that completes this to `key`.
+
+        The range is explicit since the client would only replace the last word, like `total` in
+        `net.total`.
+        """
+        escaped_key = key.replace(self.quote, f"\\{self.quote}")
+        return types.InsertReplaceEdit(
+            new_text=self.with_closing_quote(escaped_key),
+            insert=self.insert_range,
+            replace=self.replace_range,
+        )
+
+
+def _get_partial_key(
+    document: TextDocument,
+    position: types.Position,
+    *,
+    text: str,
+    quote: str,
+    text_after_cursor: str,
+) -> _PartialKey:
+    """Return the key being typed at the client's `position`."""
+    count_units = document.position_codec.client_num_units
+    rest_of_word = _RE_LEADING_WORD.match(text_after_cursor)
+    assert rest_of_word is not None
+    start = types.Position(position.line, position.character - count_units(text))
+    replace_end = types.Position(
+        position.line, position.character + count_units(rest_of_word.group())
+    )
+    return _PartialKey(
+        text=text,
+        quote=quote,
+        has_closing_quote=text_after_cursor[rest_of_word.end() :].lstrip().startswith(quote),
+        insert_range=types.Range(start, position),
+        replace_range=types.Range(start, replace_end),
+    )
+
+
 class _DocumentContext(NamedTuple):
     """Document and current line for a position-based request."""
 
@@ -289,9 +341,9 @@ _PANDAS_COLUMN_METHODS: dict[str, list[_ColParam]] = {
     "isin": [_ColParam("values", 0, _ColForm.KEYS)],
     "set_index": [_ColParam("keys", 0)],
     "merge": [
-        _ColParam("on", None),
-        _ColParam("left_on", None),
-        _ColParam("right_on", None),
+        _ColParam("on", 2),
+        _ColParam("left_on", 3),
+        _ColParam("right_on", 4),
     ],
     "drop_duplicates": [_ColParam("subset", 0)],
     "duplicated": [_ColParam("subset", 0)],
@@ -321,6 +373,7 @@ _PANDAS_COLUMN_METHODS: dict[str, list[_ColParam]] = {
     ],
     "replace": [_ColParam("to_replace", 0, _ColForm.KEYS)],
     "resample": [_ColParam("on", None)],
+    "rolling": [_ColParam("on", None)],
     "round": [_ColParam("decimals", 0, _ColForm.KEYS)],
     "filter": [_ColParam("items", None)],
     "to_csv": [_ColParam("columns", None)],
@@ -363,17 +416,16 @@ _POLARS_COLUMN_METHODS: dict[str, list[_ColParam]] = {
     "drop_nans": [_ColParam("subset", 0)],
     "drop_nulls": [_ColParam("subset", 0)],
     "join": [
-        _ColParam("on", 2),
-        _ColParam("left_on", 3),
-        _ColParam("right_on", 4),
+        _ColParam("on", 1),
+        _ColParam("left_on", None),
+        _ColParam("right_on", None),
     ],
     "join_asof": [
-        _ColParam("on", 1),
+        _ColParam("on", None),
         _ColParam("left_on", None),
         _ColParam("right_on", None),
         _ColParam("by", None),
         _ColParam("by_left", None),
-    "rolling": [_ColParam("on", None)],
         _ColParam("by_right", None),
     ],
     "map_columns": [_ColParam("column_names", 0)],
@@ -414,6 +466,7 @@ _POLARS_COLUMN_METHODS: dict[str, list[_ColParam]] = {
     "write_parquet": [_ColParam("partition_by", None)],
     # Not `**constraints`, whose strings are values to compare with
     "filter": [_ColParam("predicates", _ANY_POSITIONAL)],
+    "remove": [_ColParam("predicates", _ANY_POSITIONAL)],
 }
 """Polars DataFrame/LazyFrame methods with arguments that contain column names."""
 
@@ -466,7 +519,6 @@ def _safe_resolve_expression(namespace: dict[str, Any], expr: str) -> Any | None
     try:
         tree = ast.parse(expr, mode="eval")
     except SyntaxError:
-    "remove": [_ColParam("predicates", _ANY_POSITIONAL)],
         return None
 
     def resolve_node(node: ast.expr) -> Any:
@@ -1042,6 +1094,7 @@ def _handle_completion(
             source_before_cursor=source_before_cursor,
             text_after_cursor=text_after_cursor,
             document=document,
+            position=params.position,
         )
         items.extend(string_items)
 
@@ -1246,9 +1299,7 @@ def _get_dict_key_completions(
     server: PositronLanguageServer,
     *,
     expr: str,
-    prefix: str,
-    quote_char: str,
-    has_closing_quote: bool,
+    partial_key: _PartialKey,
     document: TextDocument | None = None,
     exclude_dicts: bool = False,
 ) -> list[types.CompletionItem]:
@@ -1265,9 +1316,7 @@ def _get_dict_key_completions(
             # Check if expr is "<alias>.environ" where alias maps to "os"
             match = _RE_ALIAS_ENVIRON.match(expr)
             if match and os_imports.get(match.group(1)) == "os":
-                return _make_env_var_completions(
-                    prefix, quote_char, has_closing_quote=has_closing_quote
-                )
+                return _make_env_var_completions(partial_key)
         return []
 
     items = []
@@ -1281,9 +1330,7 @@ def _get_dict_key_completions(
             keys = [str(k) for k in obj if isinstance(k, str)]
     elif _is_environ_like(obj):
         if not exclude_dicts:
-            return _make_env_var_completions(
-                prefix, quote_char, has_closing_quote=has_closing_quote
-            )
+            return _make_env_var_completions(partial_key)
     elif _is_dataframe_like(obj):
         # pandas/polars DataFrame - only string columns for string key access
         with contextlib.suppress(Exception):
@@ -1295,17 +1342,15 @@ def _get_dict_key_completions(
 
     # Filter by prefix and create completion items
     for key in keys:
-        if not key.startswith(prefix):
+        if not key.startswith(partial_key.text):
             continue
-        # Include closing quote only if it doesn't already exist
-        completion_text = key if has_closing_quote else f"{key}{quote_char}"
         # Defer detail computation to completionItem/resolve for performance
         items.append(
             types.CompletionItem(
-                label=completion_text,
+                label=partial_key.with_closing_quote(key),
                 kind=types.CompletionItemKind.Field,
                 sort_text=f"a{key}",
-                insert_text=completion_text,
+                text_edit=partial_key.complete(key),
                 data={"type": "dict_key", "expr": expr, "key": key},
             )
         )
@@ -1408,24 +1453,18 @@ def _is_environ_like(obj: Any) -> bool:
     )
 
 
-def _make_env_var_completions(
-    prefix: str,
-    quote_char: str,
-    *,
-    has_closing_quote: bool,
-) -> list[types.CompletionItem]:
-    """Create completion items for environment variables matching prefix."""
+def _make_env_var_completions(partial_key: _PartialKey) -> list[types.CompletionItem]:
+    """Create completion items for environment variables matching the partial key."""
     items = []
     for key in os.environ:
-        if not key.startswith(prefix):
+        if not key.startswith(partial_key.text):
             continue
-        completion_text = key if has_closing_quote else f"{key}{quote_char}"
         items.append(
             types.CompletionItem(
-                label=completion_text,
+                label=partial_key.with_closing_quote(key),
                 kind=types.CompletionItemKind.Field,
                 sort_text=f"a{key}",
-                insert_text=completion_text,
+                text_edit=partial_key.complete(key),
             )
         )
     return items
@@ -1656,13 +1695,24 @@ def _get_string_argument_completions(
     source_before_cursor: str,
     text_after_cursor: str,
     document: TextDocument,
+    position: types.Position,
 ) -> list[types.CompletionItem]:
     """Get completions for a string based on the call or subscript that it's in."""
     if argument is None or not isinstance(string, _OpenString):
         return []
 
-    prefix = source_before_cursor[string.start :]
-    has_closing_quote = text_after_cursor.lstrip().startswith(string.quote)
+    text = source_before_cursor[string.start :]
+    # A backslash can continue the string from an earlier line, but an edit can't span lines
+    if "\n" in text:
+        return []
+
+    partial_key = _get_partial_key(
+        document,
+        position,
+        text=text,
+        quote=string.quote,
+        text_after_cursor=text_after_cursor,
+    )
 
     # Subscripts, e.g. `x["` or `df[["a", "`
     if argument.bracket == "[" and argument.position == 0:
@@ -1672,20 +1722,18 @@ def _get_string_argument_completions(
         return _get_dict_key_completions(
             server,
             expr=argument.expr,
-            prefix=prefix,
-            quote_char=string.quote,
-            has_closing_quote=has_closing_quote,
+            partial_key=partial_key,
             document=document,
             exclude_dicts=bool(containers),
         )
 
     if _is_getenv_key(server, argument, document):
-        return _make_env_var_completions(prefix, string.quote, has_closing_quote=has_closing_quote)
+        return _make_env_var_completions(partial_key)
 
     obj = _get_column_argument_dataframe(server, argument)
     if obj is None:
         return []
-    return _make_column_completions(obj, prefix, string.quote, has_closing_quote=has_closing_quote)
+    return _make_column_completions(obj, partial_key)
 
 
 def _find_enclosing_paren(text: str) -> int:
@@ -2118,13 +2166,7 @@ def _is_indexer_column(indexer: str, argument: _Argument) -> bool:
     return containers in ([], ["["])
 
 
-def _make_column_completions(
-    obj: Any,
-    prefix: str,
-    quote_char: str,
-    *,
-    has_closing_quote: bool,
-) -> list[types.CompletionItem]:
+def _make_column_completions(obj: Any, partial_key: _PartialKey) -> list[types.CompletionItem]:
     """Create column name completion items for a DataFrame."""
     items: list[types.CompletionItem] = []
     try:
@@ -2138,16 +2180,15 @@ def _make_column_completions(
 
     for col in columns:
         # Other types of names, like integers, don't match a string
-        if not isinstance(col, str) or not col.startswith(prefix):
+        if not isinstance(col, str) or not col.startswith(partial_key.text):
             continue
-        insert_text = col if has_closing_quote else f"{col}{quote_char}"
         items.append(
             types.CompletionItem(
                 label=col,
                 kind=types.CompletionItemKind.Field,
                 sort_text=f"0{col}",
                 detail="column",
-                insert_text=insert_text,
+                text_edit=partial_key.complete(col),
             )
         )
     return items

@@ -1624,6 +1624,58 @@ class TestCompletions:
         text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
         assert {c.label for c in self._completions(server, text_document)} == expected_labels
 
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            pytest.param('df.groupby("|")', 'df.groupby("net.total")', id="empty"),
+            pytest.param('df.groupby("', 'df.groupby("net.total"', id="unclosed"),
+            pytest.param('df.groupby("net.|")', 'df.groupby("net.total")', id="after_dot"),
+            pytest.param('df.groupby("unit pr|")', 'df.groupby("unit price")', id="after_space"),
+            pytest.param('df.loc[:, ["net.', 'df.loc[:, ["net.total"', id="list_after_dot"),
+            pytest.param('df["net.|"]', 'df["net.total"]', id="subscript_after_dot"),
+            pytest.param('d["a-b|"]', 'd["a-b.c"]', id="dict_key_after_hyphen"),
+            pytest.param('os.getenv("A.|")', 'os.getenv("A.B")', id="environment_variable"),
+            pytest.param('"🚀", df["🚀 a|"]', '"🚀", df["🚀 a.b"]', id="emoji"),
+            pytest.param("df.groupby('dr|')", r"df.groupby('driver\'s age')", id="same_quote"),
+            pytest.param('df.groupby("dr|")', 'df.groupby("driver\'s age")', id="other_quote"),
+            pytest.param("df['dr", r"df['driver\'s age'", id="subscript_same_quote"),
+        ],
+    )
+    def test_accept_key(self, source: str, expected: str, monkeypatch) -> None:
+        """Test that accepting a key replaces what was typed and leaves a valid string."""
+        columns = ["net.total", "unit price", "🚀 a.b", "driver's age"]
+        namespace = {"df": pd.DataFrame(columns=columns), "d": {"a-b.c": 1}, "os": os}
+        monkeypatch.setenv("A.B", "")
+        server = create_test_server(namespace)
+        before, _, after = source.partition("|")
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, before + after)
+
+        edit = self._completions(server, text_document, len(before))[0].text_edit
+
+        assert isinstance(edit, InsertReplaceEdit)
+        cursor = text_document.position_to_client_units(ServerTextPosition(0, len(before)))
+        assert edit.insert.end == cursor
+        typed = before.encode("utf-16-le")[: edit.insert.start.character * 2].decode("utf-16-le")
+        assert typed + edit.new_text + after == expected
+
+    def test_accept_key_in_middle_of_word(self) -> None:
+        """Test that replacing, instead of inserting, also removes the rest of the word."""
+        server = create_test_server({"df": pd.DataFrame({"alpha": []})})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, 'df["alxyz"]')
+        (completion,) = self._completions(server, text_document, len('df["al'))
+        assert completion.text_edit == InsertReplaceEdit(
+            new_text="alpha",
+            insert=Range(Position(0, 4), Position(0, 6)),
+            replace=Range(Position(0, 4), Position(0, 9)),
+        )
+
+    @pytest.mark.parametrize("source", ['print("some text \\\nx', 'df["some text \\\nx'])
+    def test_no_keys_in_continued_string(self, source: str, tmp_path: Path) -> None:
+        """Test that a string that started on an earlier line isn't completed as a key."""
+        server = create_test_server({"df": pd.DataFrame({"x": []})}, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
+
     def test_no_columns_with_other_types(self) -> None:
         """Test that columns that aren't strings aren't offered in a string."""
         server = create_test_server({"df": pd.DataFrame({"alpha": [], 0: []})})
