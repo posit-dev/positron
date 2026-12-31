@@ -5,6 +5,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import asar from 'asar';
 import type { IProductionDependency } from './dependencies.ts';
 import { getImporterId, readLockfileImporter } from './pnpmLock.ts';
 
@@ -82,4 +83,17 @@ export function getLinkedProjectNodeModules(dependencies: readonly IPackagedDepe
 	return dependencies
 		.filter(dependency => dependency.isLinkedProject)
 		.map(project => path.join(project.source, 'node_modules'));
+}
+
+/**
+ * Fails the build when a project that the `package.json` in `folder` links to (`workspace:`) is not in
+ * the packaged app's `node_modules.asar`. The app still starts without them, so nothing else notices.
+ */
+export function checkPackagedProjects(folder: string, asarFile: string): void {
+	const { dependencies }: { dependencies: Record<string, string> } = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8'));
+	const files = new Set(asar.listPackage(asarFile).map(file => file.replaceAll('\\', '/')));
+	const missing = Object.keys(dependencies).filter(name => dependencies[name].startsWith('workspace:') && !files.has(`/${name}/package.json`));
+	if (missing.length > 0) {
+		throw new Error(`${asarFile} is missing ${missing.join(', ')}. See build/lib/positronLinkedProjects.ts and posit-dev/positron#17983.`);
+	}
 }

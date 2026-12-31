@@ -28,6 +28,7 @@ import minimist from 'minimist';
 import { compileNonNativeExtensionsBuildTask, compileNativeExtensionsBuildTask, compileAllExtensionsBuildTask, compileExtensionMediaBuildTask, cleanExtensionsBuildTask, compileCopilotExtensionBuildTask } from './gulpfile.extensions.ts';
 // --- Start Positron ---
 import { checkPackagedTree } from './lib/positron-check-path-lengths.ts';
+import { checkPackagedProjects } from './lib/positronLinkedProjects.ts';
 // Do not import copyCodiconsTask. Positron maintains a custom codicon.ttf in the repo that
 // includes Positron-specific icons. Copying from the npm package would overwrite these.
 // import { checkApiProposalNamesTask, copyCodiconsTask } from './lib/compilation.ts';
@@ -680,7 +681,8 @@ function patchWin32DependenciesTask(destinationFolderName: string) {
 /**
  * Fails the build when the packaged tree holds a path that is too long for a
  * Windows per-user install or auto-update, when an extension ships more files
- * than its budget, or when the shared DuckDB runtime is incomplete for the target.
+ * than its budget, when the shared DuckDB runtime is incomplete for the target, or
+ * when an ai-lib package is missing.
  *
  * This task runs for every platform, because the extension dependency trees that
  * own the longest paths and the most files are the same everywhere. The first
@@ -699,6 +701,7 @@ function checkPackagedTreeTask(platform: string, arch: string, destinationFolder
 		const extensionsDir = platform === 'darwin' ? 'Resources/app/extensions' : 'resources/app/extensions';
 
 		checkPackagedTree(appRoot, extensionsDir, { pathLengths: true, duckdbTarget: { platform, arch } });
+		checkPackagedProjects(root, path.join(appRoot, path.dirname(extensionsDir), 'node_modules.asar'));
 	};
 }
 // --- End Positron ---

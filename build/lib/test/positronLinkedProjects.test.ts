@@ -7,12 +7,13 @@ import assert from 'assert';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import asar from 'asar';
 import { suite, test } from 'node:test';
 import { Readable } from 'stream';
 import VinylFile from 'vinyl';
 import { collectStream } from './collectStream.ts';
 import { getProductionDependencies, toPackagedLayout, type IProductionDependency } from '../dependencies.ts';
-import { addLinkedProjects } from '../positronLinkedProjects.ts';
+import { addLinkedProjects, checkPackagedProjects } from '../positronLinkedProjects.ts';
 
 suite('positronLinkedProjects', () => {
 
@@ -103,5 +104,24 @@ importers:
 		const root = createRoot(t);
 		const outside = path.join(root, 'packages', 'node_modules', 'c');
 		assert.throws(() => addLinkedProjects([], root, root, () => [{ folder: outside, source: outside }]), /Cannot package .*lib, which .* links to/);
+	});
+
+	test('fails when a linked project is not in the packaged app', async t => {
+		const root = createRoot(t);
+		fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ dependencies: { c: '1.0.0', lib: 'workspace:*', util: 'workspace:*' } }));
+		const nodeModules = path.join(root, 'node_modules');
+		const asarFile = path.join(root, 'node_modules.asar');
+		const pack = async (name: string) => {
+			fs.mkdirSync(path.join(nodeModules, name), { recursive: true });
+			fs.writeFileSync(path.join(nodeModules, name, 'package.json'), '{}');
+			await asar.createPackage(nodeModules, asarFile);
+		};
+
+		await pack('lib');
+		assert.throws(() => checkPackagedProjects(root, asarFile), /is missing util\./);
+
+		asar.uncache(asarFile);
+		await pack('util');
+		assert.doesNotThrow(() => checkPackagedProjects(root, asarFile));
 	});
 });
