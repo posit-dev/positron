@@ -11,6 +11,7 @@ import * as nls from '../../../../../nls.js';
 interface LanguageFilterMenuButtonProps {
 	readonly currentLanguage: string | undefined;
 	readonly availableLanguages: string[];
+	readonly getLanguageDisplayName: (languageId: string) => string;
 	readonly onSelectLanguage: (languageId: string) => void;
 }
 
@@ -20,7 +21,7 @@ const filterTooltip = nls.localize('positron.historyLanguageFilter', "Filter his
  * LanguageFilterMenuButton component - dropdown to select which language's history to display
  */
 export const LanguageFilterMenuButton = (props: LanguageFilterMenuButtonProps) => {
-	const { currentLanguage, availableLanguages, onSelectLanguage } = props;
+	const { currentLanguage, availableLanguages, getLanguageDisplayName, onSelectLanguage } = props;
 
 	// Build the actions for the dropdown - memoized to avoid recreating on every render
 	const actions = React.useCallback((): IAction[] => {
@@ -30,7 +31,7 @@ export const LanguageFilterMenuButton = (props: LanguageFilterMenuButtonProps) =
 		availableLanguages.forEach(languageId => {
 			actionList.push({
 				id: `language-${languageId}`,
-				label: languageId.charAt(0).toUpperCase() + languageId.slice(1),
+				label: getLanguageDisplayName(languageId),
 				tooltip: '',
 				class: undefined,
 				enabled: true,
@@ -42,12 +43,10 @@ export const LanguageFilterMenuButton = (props: LanguageFilterMenuButtonProps) =
 		});
 
 		return actionList;
-	}, [availableLanguages, currentLanguage, onSelectLanguage]);
+	}, [availableLanguages, currentLanguage, getLanguageDisplayName, onSelectLanguage]);
 
 	// Display current language or "No Runtime" if none selected
-	const displayText = currentLanguage
-		? currentLanguage.charAt(0).toUpperCase() + currentLanguage.slice(1)
-		: '';
+	const displayText = currentLanguage ? getLanguageDisplayName(currentLanguage) : '';
 
 	return (
 		<ActionBarMenuButton

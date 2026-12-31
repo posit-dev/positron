@@ -6,6 +6,7 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { IReactComponentContainer } from '../../../../../base/browser/positronReactRenderer.js';
 import { Event } from '../../../../../base/common/event.js';
+import { ILanguageService } from '../../../../../editor/common/languages/language.js';
 import { FontInfo } from '../../../../../editor/common/config/fontInfo.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { setupRTLRenderer } from '../../../../../test/vitest/reactTestingLibrary.js';
@@ -19,7 +20,10 @@ import { IRuntimeStartupService } from '../../../../services/runtimeStartup/comm
 import { PositronHistoryPanel } from '../../browser/components/positronHistoryPanel.js';
 
 describe('PositronHistoryPanel', () => {
-	const ctx = createTestContainer().withReactServices().build();
+	const ctx = createTestContainer()
+		.withReactServices()
+		.stub(ILanguageService, { getLanguageName: (id: string) => id === 'sas' ? 'SAS' : null })
+		.build();
 	const rtl = setupRTLRenderer(() => ctx.reactServices);
 
 	beforeEach(() => {
@@ -35,12 +39,12 @@ describe('PositronHistoryPanel', () => {
 		vi.unstubAllGlobals();
 	});
 
-	function renderPanel() {
+	function renderPanel(availableLanguages: string[] = []) {
 		rtl.render(
 			<PositronHistoryPanel
 				executionHistoryService={stubInterface<IExecutionHistoryService>({
 					getInputEntries: () => [],
-					getAvailableLanguages: () => [],
+					getAvailableLanguages: () => availableLanguages,
 				})}
 				fontInfo={stubInterface<FontInfo>({ lineHeight: 18 })}
 				instantiationService={stubInterface<IInstantiationService>({})}
@@ -62,6 +66,18 @@ describe('PositronHistoryPanel', () => {
 			/>
 		);
 	}
+
+	it.each([
+		['sas', 'SAS'],
+		// No extension contributes this language, so its ID is capitalized.
+		['fortran', 'Fortran'],
+	])('shows the language %s as %s', async (languageId, displayName) => {
+		renderPanel([languageId]);
+
+		// The action bar re-renders while it settles, so query again on each try.
+		await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Filter history by language' }))
+			.toHaveTextContent(displayName));
+	});
 
 	it('keeps wheel events from reaching the workbench, except ctrl + wheel', () => {
 		renderPanel();

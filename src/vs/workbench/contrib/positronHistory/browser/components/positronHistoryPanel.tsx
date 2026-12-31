@@ -8,6 +8,7 @@ import { VariableSizeList as List } from 'react-window';
 import { localize } from '../../../../../nls.js';
 import { Codicon } from '../../../../../base/common/codicons.js';
 import { IReactComponentContainer } from '../../../../../base/browser/positronReactRenderer.js';
+import { usePositronReactServicesContext } from '../../../../../base/browser/positronReactRendererContext.js';
 import { Delayer } from '../../../../../base/common/async.js';
 import { IExecutionHistoryService, IInputHistoryEntry } from '../../../../services/positronHistory/common/executionHistoryService.js';
 import { IRuntimeSessionService } from '../../../../services/runtimeSession/common/runtimeSessionService.js';
@@ -119,6 +120,7 @@ export const PositronHistoryPanel = (props: PositronHistoryPanelProps) => {
 		instantiationService,
 		positronModalDialogsService
 	} = props;
+	const services = usePositronReactServicesContext();
 
 	// State
 	const [listItems, setListItems] = useState<ListItem[]>([]);
@@ -378,10 +380,12 @@ export const PositronHistoryPanel = (props: PositronHistoryPanelProps) => {
 	};
 
 	/**
-	 * Get the display name for a language ID (e.g., "python" -> "Python")
+	 * Get the display name for a language ID (e.g., "sas" -> "SAS"). A language
+	 * that no extension contributes has no name, so capitalize its ID.
 	 */
 	const getLanguageDisplayName = (languageId: string): string => {
-		return languageId.charAt(0).toUpperCase() + languageId.slice(1);
+		return services.languageService.getLanguageName(languageId)
+			?? languageId.charAt(0).toUpperCase() + languageId.slice(1);
 	};
 
 	/**
@@ -1471,6 +1475,7 @@ export const PositronHistoryPanel = (props: PositronHistoryPanelProps) => {
 							<LanguageFilterMenuButton
 								availableLanguages={availableLanguages}
 								currentLanguage={currentLanguage}
+								getLanguageDisplayName={getLanguageDisplayName}
 								onSelectLanguage={handleSelectLanguage}
 							/>
 							<ActionBarFilter
