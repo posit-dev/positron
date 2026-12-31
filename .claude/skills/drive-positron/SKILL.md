@@ -279,7 +279,7 @@ on in the seed:
 
 ```bash
 mkdir -p /tmp/seed/User && echo '{ "assistant.devMode": true }' > /tmp/seed/User/settings.json
-(cd <assistant repo>/packages/positron && npm run compile)
+(cd <assistant repo>/packages/positron && pnpm run compile)
 .claude/skills/drive-positron/scripts/launch.sh --source-user-data-dir /tmp/seed -- \
 	--folder-uri file:///private/tmp/ws \
 	--extensionDevelopmentPath=<assistant repo>/packages/positron

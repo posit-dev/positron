@@ -780,7 +780,7 @@
 			// so Reload Window picks up changes.
 			"label": "Watch Posit Assistant",
 			"type": "shell",
-			"command": "npm run dev:positron",
+			"command": "pnpm run dev:positron",
 			"options": {
 				"cwd": "${workspaceFolder}/../assistant"
 			},
