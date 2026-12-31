@@ -145,6 +145,9 @@ replacement field."""
 _RE_FORMAT_STRING_PREFIX = re.compile(r"(?<!\w)(?:[ft]r?|r[ft])$", re.IGNORECASE)
 """Prefix before the opening quote of an f-string or t-string"""
 
+_RE_RAW_STRING_PREFIX = re.compile(r"(?<!\w)(?:[bft]?r|r[bft])$", re.IGNORECASE)
+"""Prefix before the opening quote of a raw string"""
+
 _RE_ALIAS_GETENV = re.compile(r"^(\w+)\.getenv$")
 """Static detection of `<alias>.getenv`
 
@@ -249,6 +252,7 @@ class _PartialKey(NamedTuple):
 
     text: str  # text typed so far
     quote: str  # opening quote (' or ")
+    is_raw: bool  # whether the string has a prefix like `r`, so backslashes aren't escapes
     has_closing_quote: bool
     insert_range: types.Range  # text typed so far, in the client's units
     replace_range: types.Range  # that, plus the rest of the word after the cursor
@@ -263,7 +267,8 @@ class _PartialKey(NamedTuple):
         The range is explicit since the client would only replace the last word, like `total` in
         `net.total`.
         """
-        escaped_key = key.replace(self.quote, f"\\{self.quote}")
+        escaped_key = key if self.is_raw else key.replace("\\", "\\\\")
+        escaped_key = escaped_key.replace(self.quote, f"\\{self.quote}")
         return types.InsertReplaceEdit(
             new_text=self.with_closing_quote(escaped_key),
             insert=self.insert_range,
@@ -277,6 +282,7 @@ def _get_partial_key(
     *,
     text: str,
     quote: str,
+    is_raw: bool,
     text_after_cursor: str,
 ) -> _PartialKey:
     """Return the key being typed at the client's `position`."""
@@ -290,6 +296,7 @@ def _get_partial_key(
     return _PartialKey(
         text=text,
         quote=quote,
+        is_raw=is_raw,
         has_closing_quote=text_after_cursor[rest_of_word.end() :].lstrip().startswith(quote),
         insert_range=types.Range(start, position),
         replace_range=types.Range(start, replace_end),
@@ -1706,11 +1713,13 @@ def _get_string_argument_completions(
     if "\n" in text:
         return []
 
+    text_before_quote = source_before_cursor[: string.start - len(string.quote)]
     partial_key = _get_partial_key(
         document,
         position,
         text=text,
         quote=string.quote,
+        is_raw=_RE_RAW_STRING_PREFIX.search(text_before_quote[-3:]) is not None,
         text_after_cursor=text_after_cursor,
     )
 

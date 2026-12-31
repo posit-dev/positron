@@ -5,6 +5,7 @@
 
 """Tests for the Positron Language Server (positron_lsp.py)."""
 
+import ast
 import asyncio
 import contextlib
 import gc
@@ -1657,6 +1658,26 @@ class TestCompletions:
         assert edit.insert.end == cursor
         typed = before.encode("utf-16-le")[: edit.insert.start.character * 2].decode("utf-16-le")
         assert typed + edit.new_text + after == expected
+
+    @pytest.mark.parametrize(
+        ("source", "key"),
+        [
+            pytest.param('d["C:', "C:\\Users\\me", id="backslash"),
+            pytest.param('d[r"C:', "C:\\Users\\me", id="raw_string"),
+            pytest.param('d[Rb"C:', "C:\\Users\\me", id="raw_bytes"),
+            pytest.param('d[bR"C:', "C:\\Users\\me", id="bytes_raw"),
+            pytest.param("d['a", "a\\'b", id="backslash_before_quote"),
+        ],
+    )
+    def test_accept_key_with_backslash(self, source: str, key: str) -> None:
+        """Test that accepting a key with a backslash leaves a string with the same value."""
+        server = create_test_server({"d": {key: 1}})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        (completion,) = self._completions(server, text_document)
+        assert isinstance(completion.text_edit, InsertReplaceEdit)
+        accepted = source[: completion.text_edit.insert.start.character]
+        value = ast.literal_eval(accepted.removeprefix("d[") + completion.text_edit.new_text)
+        assert (value.decode() if isinstance(value, bytes) else value) == key
 
     def test_accept_key_in_middle_of_word(self) -> None:
         """Test that replacing, instead of inserting, also removes the rest of the word."""
