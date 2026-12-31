@@ -976,7 +976,8 @@ function whyOs(os, note) {
  * its limit, which depends on `os`), `scan-failed` (the secret scan blocked publishing; `scanUrl` links the
  * scan job and nothing from the run is shown), or empty when the agent
  * never ran (the build failed first). `failure` is failedStep's answer for that
- * last case, so the comment names the step that broke and links its log.
+ * last case, so the comment names the step that broke and links its log; when
+ * GitHub lost the test machine it says so, since rerunning is the fix.
  */
 export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, headSha, reason, focus, os = '', osNote = '', autoRun = false, failure = null, scanUrl = '', buildsRun = false }) {
 	const osLabel = state === 'declined' ? '' : OS_LABELS[os] ?? '';
@@ -1020,24 +1021,54 @@ export function renderPrComment({ state, report, demoted = [], baseUrl, runUrl, 
 		lines.push(baseUrl ? `[View report \u2192](${baseUrl}/index.html)` : artifactLine(runUrl, buildsRun));
 		return comment(lines, AUTO_RUN_MARKER);
 	}
+	const where = failure?.step ? `\`${failure.step}\`` : `\`${failure?.job}\``;
+	const privateLog = failure?.repo ? ' Only posit-dev org members can open this log.' : '';
 	const why = state === 'partial' ? 'The agent hit the turn cap before writing a report.'
 		: state === 'timed-out' ? 'The agent was stopped at its time limit before writing a report.'
 			: state === 'no-report' ? 'The agent finished without writing a report.'
-				: failure?.repo ? `The run failed at \`${failure.step}\` in ${failure.repo}. Only posit-dev org members can open this log.`
-					: failure ? `The run failed at the \`${failure.step}\` step of \`${failure.job}\`, before the agent produced a report.`
-						: 'The run failed before the agent produced a report.';
-	return comment([why, failure ? `[View failed step \u2192](${failure.url})` : run], autoRunNote('Started'));
+				: failure?.runnerLost ? `The ${os === 'windows' ? 'Windows ' : os ? 'Linux ' : ''}test machine lost its connection to GitHub during ${where}. This is a GitHub problem, not a problem with this PR. Comment \`/explore\` again to rerun.${privateLog}`
+					: failure?.repo ? `The run failed at ${where} in ${failure.repo}.${privateLog}`
+						: failure?.step ? `The run failed at the \`${failure.step}\` step of \`${failure.job}\`, before the agent produced a report.`
+							: failure ? `The run failed in \`${failure.job}\`, before the agent produced a report.`
+								: 'The run failed before the agent produced a report.';
+	const link = failure?.runnerLost ? 'log' : failure?.step ? 'failed step' : 'failed job';
+	return comment([why, failure ? `[View ${link} \u2192](${failure.url})` : run], autoRunNote('Started'));
 }
 
-/** The first failed step of the run's jobs (the jobs API list), and a link to its log; null when no step failed. */
-export function failedStep(jobs) {
-	for (const job of jobs ?? []) {
-		const step = job.conclusion === 'failure' && (job.steps ?? []).find(s => s.conclusion === 'failure');
-		if (step) {
-			return { job: job.name, step: step.name, url: `${job.html_url}#step:${step.number}:1` };
-		}
+/** Job conclusions that count as broken. A cancelled job counts only when no job failed or timed out. */
+const BROKEN_JOB = ['failure', 'timed_out'];
+
+/** GitHub's annotation text when a hosted runner died or was taken away mid-job. */
+const RUNNER_LOST = /lost communication with the server|received a shutdown signal|runner has been lost|runner .{0,40}did not respond/i;
+
+/**
+ * The first broken job of the run's jobs (the jobs API list, in run order) and
+ * the step it broke at, with a link to that step's log. The step is the first
+ * failed one, else the one left running (a runner that dies takes no step down
+ * with it), else the first unfinished one after the last finished; with none
+ * the link is the job's. `annotations` maps a job id to its check-run
+ * annotation messages; `runnerLost` is set when they say GitHub lost the runner.
+ * Null when no job broke.
+ */
+export function failedStep(jobs, annotations = {}) {
+	const list = jobs ?? [];
+	const job = list.find(j => BROKEN_JOB.includes(j.conclusion)) ?? list.find(j => j.conclusion === 'cancelled');
+	if (!job) {
+		return null;
 	}
-	return null;
+	const steps = job.steps ?? [];
+	const lastDone = steps.findLastIndex(s => s.conclusion);
+	const step = steps.find(s => s.conclusion === 'failure')
+		?? steps.find(s => s.conclusion === 'timed_out' || s.conclusion === 'cancelled')
+		?? steps.find(s => s.status === 'in_progress')
+		?? steps.slice(lastDone + 1).find(s => !s.conclusion);
+	const failure = step
+		? { job: job.name, step: step.name, url: `${job.html_url}#step:${step.number}:1` }
+		: { job: job.name, step: '', url: job.html_url };
+	if ((annotations?.[job.id] ?? []).some(m => RUNNER_LOST.test(String(m)))) {
+		failure.runnerLost = true;
+	}
+	return failure;
 }
 
 /**

@@ -523,9 +523,65 @@ test('failedStep links the first failed step of the first failed job', () => {
 	assert.deepEqual(failedStep(jobs), { job: 'explore (opus)', step: 'Install node dependencies', url: 'https://x/job/2#step:9:1' });
 });
 
-test('failedStep returns null when no step failed', () => {
-	assert.equal(failedStep([{ name: 'explore', conclusion: 'cancelled', html_url: 'https://x', steps: [{ name: 'a', number: 1, conclusion: 'cancelled' }] }]), null);
+test('failedStep returns null when no job broke', () => {
+	assert.equal(failedStep([{ name: 'explore', conclusion: 'success', html_url: 'https://x', steps: [{ name: 'a', number: 1, conclusion: 'success' }] }]), null);
 	assert.equal(failedStep(undefined), null);
+});
+
+/** The jobs of a run whose Windows runner was lost mid-setup, so the later scan and publish jobs failed too. */
+const LOST_RUNNER_JOBS = [
+	{ id: 1, name: 'resolve PR 1', conclusion: 'success', html_url: 'https://x/job/1', steps: [{ name: 'Set up job', number: 1, status: 'completed', conclusion: 'success' }] },
+	{ id: 2, name: 'explore-windows (opus)', conclusion: 'failure', html_url: 'https://x/job/2', steps: [
+		{ name: 'Select package manager', number: 18, status: 'completed', conclusion: 'success' },
+		{ name: 'Setup build environment', number: 19, status: 'in_progress', conclusion: null },
+		{ name: 'Compile Positron', number: 22, status: 'pending', conclusion: null },
+	] },
+	{ id: 3, name: 'scan (opus)', conclusion: 'failure', html_url: 'https://x/job/3', steps: [{ name: 'Restore the handoff', number: 2, status: 'completed', conclusion: 'failure' }] },
+	{ id: 4, name: 'publish (opus)', conclusion: 'failure', html_url: 'https://x/job/4', steps: [{ name: 'Download the scanned run folder', number: 3, status: 'completed', conclusion: 'failure' }] },
+];
+const LOST = { 2: ['The hosted runner lost communication with the server. Anything in your workflow that terminates the runner process can cause this error.'], 3: ['Failed to restore cache entry.'] };
+
+test('failedStep names the step a lost runner left running, not the later scan job it broke', () => {
+	assert.deepEqual(failedStep(LOST_RUNNER_JOBS, LOST), { job: 'explore-windows (opus)', step: 'Setup build environment', url: 'https://x/job/2#step:19:1', runnerLost: true });
+});
+
+test('failedStep picks the earlier explore job even without annotations', () => {
+	assert.deepEqual(failedStep(LOST_RUNNER_JOBS), { job: 'explore-windows (opus)', step: 'Setup build environment', url: 'https://x/job/2#step:19:1' });
+});
+
+test('failedStep flags a runner shutdown signal as a lost runner', () => {
+	assert.equal(failedStep(LOST_RUNNER_JOBS, { 2: ['The runner has received a shutdown signal.'] }).runnerLost, true);
+	assert.equal(failedStep(LOST_RUNNER_JOBS, { 2: ['Process completed with exit code 1.'] }).runnerLost, undefined);
+});
+
+test('failedStep falls back to the first unfinished step, then to the job', () => {
+	const job = steps => [{ id: 5, name: 'explore', conclusion: 'failure', html_url: 'https://x/job/5', steps }];
+	assert.equal(failedStep(job([
+		{ name: 'a', number: 1, status: 'completed', conclusion: 'success' },
+		{ name: 'b', number: 2, status: 'queued', conclusion: null },
+	])).step, 'b');
+	assert.deepEqual(failedStep(job([])), { job: 'explore', step: '', url: 'https://x/job/5' });
+});
+
+test('failedStep takes a cancelled job only when none failed', () => {
+	const cancelled = { id: 6, name: 'explore', conclusion: 'cancelled', html_url: 'https://x/job/6', steps: [{ name: 'Explore', number: 4, status: 'completed', conclusion: 'cancelled' }] };
+	assert.deepEqual(failedStep([cancelled]), { job: 'explore', step: 'Explore', url: 'https://x/job/6#step:4:1' });
+	assert.equal(failedStep([cancelled, ...LOST_RUNNER_JOBS]).job, 'explore-windows (opus)');
+});
+
+test('renderPrComment says GitHub lost the test machine and to rerun', () => {
+	const failure = { ...failedStep(LOST_RUNNER_JOBS, LOST), repo: 'positron-builds' };
+	const body = renderPrComment({ state: '', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, os: 'windows', failure });
+	assert.match(body, /The Windows test machine lost its connection to GitHub during `Setup build environment`\. This is a GitHub problem, not a problem with this PR\. Comment `\/explore` again to rerun\./);
+	assert.match(body, /Only posit-dev org members can open this log\./);
+	assert.match(body, /\[View log \u2192\]\(https:\/\/x\/job\/2#step:19:1\)/);
+	assert.doesNotMatch(body, /Restore the handoff/);
+});
+
+test('renderPrComment links the job when no step can be named', () => {
+	const body = renderPrComment({ state: '', report: null, baseUrl: '', runUrl: RUN_URL, headSha: SHA, failure: { job: 'explore', step: '', url: 'https://x/job/5', repo: 'positron-builds' } });
+	assert.match(body, /failed at `explore` in positron-builds/);
+	assert.match(body, /\[View failed job \u2192\]\(https:\/\/x\/job\/5\)/);
 });
 
 test('renderPrComment explains a missing report per outcome', () => {
