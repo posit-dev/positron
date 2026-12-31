@@ -105,6 +105,9 @@ This covers line breaks, comments, `*` unpacking, and the prefix of a string.
 
 Group: keyword argument name"""
 
+_RE_SLICE_STOP_START = re.compile(r"""\s*(?:"[^"\n]*"|'[^'\n]*'|[\w.]+)?\s*:\s*""")
+"""Text between the start of a subscript item and the stop of a slice: `"start":`, or only `:`"""
+
 _RE_KEYWORD_ARGUMENT = re.compile(r"(?:\s|\\|#.*\n)*(\w+)\s*=(?!=)")
 """Start of a keyword argument with a value: `by=`
 
@@ -1662,7 +1665,7 @@ def _get_string_argument_completions(
     # Subscripts, e.g. `x["` or `df[["a", "`
     if argument.bracket == "[" and argument.position == 0:
         containers = [container.char for container in argument.containers]
-        if containers not in ([], ["["]):
+        if argument.is_slice_stop or containers not in ([], ["["]):
             return []
         return _get_dict_key_completions(
             server,
@@ -1906,6 +1909,7 @@ class _Argument(NamedTuple):
     expr: str  # what is called or subscripted, e.g. `df.groupby`
     position: int  # number of arguments before this one
     keyword: str | None  # keyword argument name
+    is_slice_stop: bool  # whether the value is the stop of a slice, e.g. `"b"` in `["a":"b"]`
     containers: list[_OpenBracket]  # list, tuple, dict, or set the value is in, innermost first
 
 
@@ -1939,16 +1943,24 @@ def _get_string_argument(contexts: list[_OpenContext], source: str) -> _Argument
     for bracket in reversed(contexts[:-1]):
         if not isinstance(bracket, _OpenBracket):
             return None
-        match = _RE_ITEM_START.fullmatch(source, bracket.item_starts[-1], value_start)
-        if not match:
-            return None
         expr = _get_accessed_expression(source, bracket)
+        item_span = (bracket.item_starts[-1], value_start)
+        match = _RE_ITEM_START.fullmatch(source, *item_span)
+        is_slice_stop = (
+            bracket.char == "["
+            and expr is not None
+            and not containers
+            and _RE_SLICE_STOP_START.fullmatch(source, *item_span) is not None
+        )
+        if not match and not is_slice_stop:
+            return None
         if expr is not None:
             return _Argument(
                 bracket=bracket.char,
                 expr=expr,
                 position=len(bracket.item_starts) - 1,
-                keyword=match["keyword"],
+                keyword=match["keyword"] if match else None,
+                is_slice_stop=is_slice_stop,
                 containers=containers,
             )
         containers.append(bracket)
@@ -2098,8 +2110,10 @@ def _is_indexer_column(indexer: str, argument: _Argument) -> bool:
     if indexer not in ("loc", "at") or argument.position != 1:
         return False
     containers = [container.char for container in argument.containers]
-    # `.at` only takes a single column
-    return not containers or (indexer == "loc" and containers == ["["])
+    if indexer == "at":
+        # Only takes a single column
+        return not containers and not argument.is_slice_stop
+    return containers in ([], ["["])
 
 
 def _make_column_completions(
