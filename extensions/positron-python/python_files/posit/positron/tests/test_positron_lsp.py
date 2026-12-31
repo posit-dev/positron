@@ -1645,7 +1645,11 @@ class TestCompletions:
     def test_accept_key(self, source: str, expected: str, monkeypatch) -> None:
         """Test that accepting a key replaces what was typed and leaves a valid string."""
         columns = ["net.total", "unit price", "🚀 a.b", "driver's age"]
-        namespace = {"df": pd.DataFrame({column: [] for column in columns}), "d": {"a-b.c": 1}, "os": os}
+        namespace = {
+            "df": pd.DataFrame({column: [] for column in columns}),
+            "d": {"a-b.c": 1},
+            "os": os,
+        }
         monkeypatch.setenv("A.B", "")
         server = create_test_server(namespace)
         before, _, after = source.partition("|")
