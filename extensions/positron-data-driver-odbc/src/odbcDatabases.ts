@@ -62,6 +62,9 @@ export interface OdbcDatabaseProfile {
 	/** The dialect the Data Explorer writes SQL in. */
 	readonly dialect: OdbcDialect;
 
+	/** Schema names hidden from the Data Explorer for this backend. */
+	readonly systemSchemaPatterns?: readonly RegExp[];
+
 	/** The default TCP port, offered as the port parameter's default. */
 	readonly defaultPort?: number;
 
@@ -234,6 +237,7 @@ export const ODBC_DATABASE_PROFILES: readonly OdbcDatabaseProfile[] = [
 		dialect: LIMIT_OFFSET,
 		defaultPort: 5432,
 		attributeKeys: { server: 'Servername', port: 'Port', database: 'Database', user: 'UID', password: 'PWD' },
+		systemSchemaPatterns: [/^pg_temp_\d+$/i, /^pg_toast_temp_\d+$/i],
 		registerDriver: false,
 	},
 	{
@@ -243,6 +247,7 @@ export const ODBC_DATABASE_PROFILES: readonly OdbcDatabaseProfile[] = [
 		dialect: LIMIT_OFFSET,
 		defaultPort: 5439,
 		attributeKeys: { server: 'Server', port: 'Port', database: 'Database', user: 'UID', password: 'PWD' },
+		systemSchemaPatterns: [/^pg_temp_\d+$/i, /^pg_toast_temp_\d+$/i],
 		registerDriver: false,
 	},
 	{

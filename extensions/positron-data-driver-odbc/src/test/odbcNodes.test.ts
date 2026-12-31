@@ -69,6 +69,22 @@ suite('fetchTables', () => {
 			{ catalog: 'pagila', schema: 'public', name: 'actor_info', kind: 'view' },
 		]);
 	});
+
+	test('filters PostgreSQL temporary schemas without hiding similarly named user schemas', async () => {
+		const client = createFakeClient({
+			tables: [
+				tableRow('db', 'pg_temp_7', 'temp_table'),
+				tableRow('db', 'pg_toast_temp_7', 'temp_toast'),
+				tableRow('db', 'pg_temp_custom', 'user_table'),
+				tableRow('db', 'public', 'orders'),
+			],
+		});
+
+		assert.deepStrictEqual(await fetchTables(client, [/^pg_temp_\d+$/i, /^pg_toast_temp_\d+$/i]), [
+			{ catalog: 'db', schema: 'pg_temp_custom', name: 'user_table', kind: 'table' },
+			{ catalog: 'db', schema: 'public', name: 'orders', kind: 'table' },
+		]);
+	});
 });
 
 suite('createRootNodes', () => {
