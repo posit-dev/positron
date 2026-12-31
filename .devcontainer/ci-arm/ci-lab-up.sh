@@ -163,7 +163,7 @@ elif [ "$RECONCILE" = true ]; then
 		fi
 	'
 	step "recompile out/ (incremental)"
-	in_ctr '. ./.devcontainer/ci-arm/ensure-pnpm.sh && ensure_pnpm >/dev/null && pnpm exec npm-run-all --max_old_space_size=4095 -lp compile 2>&1 | tee /tmp/compile.log'
+	in_ctr '. ./.devcontainer/ci-arm/ensure-pnpm.sh && ensure_pnpm >/dev/null && pnpm run compile 2>&1 | tee /tmp/compile.log'
 fi
 
 # 6. Per-start setup (display/VNC, license symlink, postgres check). Idempotent, always safe.
