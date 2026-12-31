@@ -1505,6 +1505,18 @@ class TestCompletions:
             pytest.param('df.groupby([f(1, 2), g["a", "b"], "', id="list_after_nested_commas"),
             pytest.param('df.groupby(["a,b", "', id="list_after_comma_in_string"),
             pytest.param('pldf.select(["alpha", "', id="polars_list"),
+            # Later positional arguments
+            pytest.param('pldf.sort("alpha", "', id="polars_sort_second_column"),
+            pytest.param('pldf.explode("alpha", "', id="polars_explode_second_column"),
+            pytest.param('pldf.join(pldf, "', id="polars_join_positional"),
+            pytest.param('pldf.remove("', id="polars_remove"),
+            pytest.param('df.join(df, "', id="join_positional"),
+            pytest.param('df.merge(df, "inner", "', id="merge_on_positional"),
+            pytest.param('df.merge(df, "inner", None, "', id="merge_left_on_positional"),
+            pytest.param('df.merge(df, "inner", None, "alpha", "', id="merge_right_on_positional"),
+            pytest.param('df.pivot_table("alpha", "', id="pivot_table_index_positional"),
+            pytest.param('df.pivot_table("alpha", "beta", "', id="pivot_table_columns_positional"),
+            pytest.param('df.rolling(2, on="', id="rolling"),
             pytest.param('pldf.select(*["alpha", "', id="polars_unpacked_list"),
             # Dict keys
             pytest.param('df.rename(columns={"', id="dict"),
@@ -1561,6 +1573,7 @@ class TestCompletions:
         [
             pytest.param('df.rename(columns={"alpha": "', id="dict_value"),
             pytest.param('df.agg({"alpha": ["', id="dict_list_value"),
+            pytest.param('df.rename({"', id="rename_row_labels"),
             pytest.param('df.agg("', id="agg_function_name"),
             pytest.param('df.agg(["', id="agg_function_name_list"),
             pytest.param('df.groupby({"', id="groupby_dict"),

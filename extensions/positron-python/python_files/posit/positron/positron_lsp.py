@@ -302,8 +302,8 @@ _PANDAS_COLUMN_METHODS: dict[str, list[_ColParam]] = {
     ],
     "pivot_table": [
         _ColParam("values", 0),
-        _ColParam("index", None),
-        _ColParam("columns", None),
+        _ColParam("index", 1),
+        _ColParam("columns", 2),
         _ColParam("aggfunc", 3, _ColForm.KEYS),
     ],
     "melt": [_ColParam("id_vars", 0), _ColParam("value_vars", 1)],
@@ -313,10 +313,10 @@ _PANDAS_COLUMN_METHODS: dict[str, list[_ColParam]] = {
     "value_counts": [_ColParam("subset", 0)],
     "get": [_ColParam("key", 0)],
     "pop": [_ColParam("item", 0)],
-    "join": [_ColParam("on", None)],
+    "join": [_ColParam("on", 1)],
     "reindex": [_ColParam("columns", None)],
     "rename": [
-        _ColParam("mapper", 0, _ColForm.KEYS),
+        # Not `mapper`, which renames row labels by default
         _ColParam("columns", None, _ColForm.KEYS),
     ],
     "replace": [_ColParam("to_replace", 0, _ColForm.KEYS)],
@@ -358,21 +358,22 @@ _POLARS_COLUMN_METHODS: dict[str, list[_ColParam]] = {
         _ColParam(_ANY_KEYWORD, None, _ColForm.NAME),
     ],
     "group_by_dynamic": [_ColParam("index_column", 0), _ColParam("group_by", None)],
-    "sort": [_ColParam("by", 0)],
+    "sort": [_ColParam("by", _ANY_POSITIONAL)],
     "drop": [_ColParam("columns", _ANY_POSITIONAL)],
     "drop_nans": [_ColParam("subset", 0)],
     "drop_nulls": [_ColParam("subset", 0)],
     "join": [
-        _ColParam("on", None),
-        _ColParam("left_on", None),
-        _ColParam("right_on", None),
+        _ColParam("on", 2),
+        _ColParam("left_on", 3),
+        _ColParam("right_on", 4),
     ],
     "join_asof": [
-        _ColParam("on", None),
+        _ColParam("on", 1),
         _ColParam("left_on", None),
         _ColParam("right_on", None),
         _ColParam("by", None),
         _ColParam("by_left", None),
+    "rolling": [_ColParam("on", None)],
         _ColParam("by_right", None),
     ],
     "map_columns": [_ColParam("column_names", 0)],
@@ -393,7 +394,7 @@ _POLARS_COLUMN_METHODS: dict[str, list[_ColParam]] = {
         _ColParam("right_on", None),
     ],
     "upsample": [_ColParam("time_column", 0), _ColParam("group_by", None)],
-    "explode": [_ColParam("columns", 0)],
+    "explode": [_ColParam("columns", _ANY_POSITIONAL)],
     "unpivot": [_ColParam("on", 0), _ColParam("index", None)],
     "melt": [_ColParam("id_vars", 0), _ColParam("value_vars", 1)],
     "pivot": [
@@ -465,6 +466,7 @@ def _safe_resolve_expression(namespace: dict[str, Any], expr: str) -> Any | None
     try:
         tree = ast.parse(expr, mode="eval")
     except SyntaxError:
+    "remove": [_ColParam("predicates", _ANY_POSITIONAL)],
         return None
 
     def resolve_node(node: ast.expr) -> Any:
