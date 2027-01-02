@@ -190,13 +190,17 @@ export const ConvertToCodeModalDialog = (props: ConvertToCodeDialogProps) => {
 		}
 	};
 
+	const handleCancel = () => {
+		props.renderer.dispose();
+	};
+
 	const okButton = (
 		<Button className='action-bar-button default' onPressed={() => handleCopyToClipboard()}>
 			{localize('positron.dataExplorer.positronCopyCode', "Copy Code")}
 		</Button>
 	);
 	const cancelButton = (
-		<Button className='action-bar-button' onPressed={() => props.renderer.dispose()}>
+		<Button className='action-bar-button' onPressed={handleCancel}>
 			{localize('positronCancel', "Cancel")}
 		</Button>
 	);
@@ -210,6 +214,7 @@ export const ConvertToCodeModalDialog = (props: ConvertToCodeDialogProps) => {
 				"Convert to Code"
 			)}
 			width={400}
+			onCancel={handleCancel}
 		>
 			<ContentArea>
 				<h3 className='code-syntax-heading'>
