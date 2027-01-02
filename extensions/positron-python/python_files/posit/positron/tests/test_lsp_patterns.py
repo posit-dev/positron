@@ -11,16 +11,9 @@ from positron.positron_lsp import (
     _RE_ALIAS_ENVIRON,
     _RE_ALIAS_GETENV,
     _RE_ATTRIBUTE_ACCESS,
-    _RE_DICT_KEY_ACCESS,
     _RE_DOTTED_IDENTIFIER,
-    _RE_DOTTED_IDENTIFIER_WS,
-    _RE_DOUBLE_BRACKET_KEY_ACCESS,
     _RE_INT_KEY_ACCESS,
-    _RE_KWARG_NAME,
-    _RE_KWARG_TRAILING,
-    _RE_KWARG_VALUE,
     _RE_LEADING_PERCENT,
-    _RE_PARTIAL_PARAM,
     _RE_STATEMENT_SPLIT,
     _RE_STRING_LITERAL,
     _RE_TRAILING_TOKEN,
@@ -45,86 +38,6 @@ class TestStatementSplit:
     )
     def test_split(self, source: str, expected: list[str]) -> None:
         assert _RE_STATEMENT_SPLIT.split(source) == expected
-
-
-class TestDictKeyAccess:
-    """Match dict/DataFrame subscript access like obj["key."""
-
-    @pytest.mark.parametrize(
-        ("text", "expr", "quote", "prefix"),
-        [
-            ('x["', "x", '"', ""),
-            ("x['", "x", "'", ""),
-            ('x["abc', "x", '"', "abc"),
-            ("df['col", "df", "'", "col"),
-            ('obj.attr["key', "obj.attr", '"', "key"),
-            ('x  ["', "x", '"', ""),
-            ('x["key_name', "x", '"', "key_name"),
-        ],
-    )
-    def test_match(self, text: str, expr: str, quote: str, prefix: str) -> None:
-        m = _RE_DICT_KEY_ACCESS.search(text)
-        assert m is not None
-        assert m.group(1) == expr
-        assert m.group(2) == quote
-        assert m.group(3) == prefix
-
-    @pytest.mark.parametrize(
-        "text",
-        [
-            "x[",
-            "x[1",
-            "x",
-            "",
-            "['",
-            '["',
-        ],
-    )
-    def test_no_match(self, text: str) -> None:
-        assert _RE_DICT_KEY_ACCESS.search(text) is None
-
-
-class TestDoubleBracketKeyAccess:
-    """Match DataFrame multi-column select like df[["col."""
-
-    @pytest.mark.parametrize(
-        ("text", "expr", "quote", "prefix"),
-        [
-            ('x[["', "x", '"', ""),
-            ("x[['", "x", "'", ""),
-            ('x[["abc', "x", '"', "abc"),
-            ("df[['col", "df", "'", "col"),
-            ('obj.attr[["key', "obj.attr", '"', "key"),
-            ('x  [["', "x", '"', ""),
-            ('x[["a", "', "x", '"', ""),
-            ('x[["a", "bc', "x", '"', "bc"),
-            ("x[['a', 'b', '", "x", "'", ""),
-            ('x[[ "', "x", '"', ""),
-            ('x[[ "a",  "bc', "x", '"', "bc"),
-        ],
-    )
-    def test_match(self, text: str, expr: str, quote: str, prefix: str) -> None:
-        m = _RE_DOUBLE_BRACKET_KEY_ACCESS.search(text)
-        assert m is not None
-        assert m.group(1) == expr
-        assert m.group(2) == quote
-        assert m.group(3) == prefix
-
-    @pytest.mark.parametrize(
-        "text",
-        [
-            'x["',
-            "x['",
-            "x[[",
-            "x[[1",
-            "x",
-            "",
-            '[["',
-            "[['",
-        ],
-    )
-    def test_no_match(self, text: str) -> None:
-        assert _RE_DOUBLE_BRACKET_KEY_ACCESS.search(text) is None
 
 
 class TestIntKeyAccess:
@@ -193,97 +106,6 @@ class TestDottedIdentifier:
     )
     def test_no_match(self, text: str) -> None:
         assert _RE_DOTTED_IDENTIFIER.search(text) is None
-
-
-class TestKwargValue:
-    """Match keyword argument with value started, like x=1 at end."""
-
-    @pytest.mark.parametrize(
-        "text",
-        [
-            "x=1",
-            "x=val",
-            "x =val",
-            "x= val",
-            "key=",
-            "key = ",
-        ],
-    )
-    def test_match(self, text: str) -> None:
-        assert _RE_KWARG_VALUE.search(text) is not None
-
-    @pytest.mark.parametrize(
-        "text",
-        [
-            "",
-            "x",
-            "x=1,",
-            "x=1, ",
-            "=val",
-        ],
-    )
-    def test_no_match(self, text: str) -> None:
-        assert _RE_KWARG_VALUE.search(text) is None
-
-
-class TestKwargName:
-    """Match keyword argument names before =."""
-
-    @pytest.mark.parametrize(
-        ("text", "names"),
-        [
-            ("key=", ["key"]),
-            ("x=1, y=2", ["x", "y"]),
-            ("a=", ["a"]),
-            ("abc =", ["abc"]),
-        ],
-    )
-    def test_finditer(self, text: str, names: list[str]) -> None:
-        matches = list(_RE_KWARG_NAME.finditer(text))
-        assert [m.group(1) for m in matches] == names
-
-    @pytest.mark.parametrize(
-        "text",
-        [
-            "",
-            "hello",
-            "==",
-        ],
-    )
-    def test_no_match(self, text: str) -> None:
-        assert list(_RE_KWARG_NAME.finditer(text)) == []
-
-
-class TestPartialParam:
-    """Match partial parameter name at start or after comma."""
-
-    @pytest.mark.parametrize(
-        ("text", "expected"),
-        [
-            ("par", "par"),
-            (", par", "par"),
-            (",  par", "par"),
-            ("x=1, y", "y"),
-            ("abc", "abc"),
-        ],
-    )
-    def test_match(self, text: str, expected: str) -> None:
-        m = _RE_PARTIAL_PARAM.search(text)
-        assert m is not None
-        assert m.group(1) == expected
-
-    @pytest.mark.parametrize(
-        "text",
-        [
-            "",
-            "x=",
-            "x=1,",
-            ", ",
-            ",",
-        ],
-    )
-    def test_no_match(self, text: str) -> None:
-        assert _RE_PARTIAL_PARAM.search(text) is None
 
 
 class TestTrailingWord:
@@ -385,67 +207,6 @@ class TestStringLiteral:
         to determine whether the string is already closed.
         """
         assert _RE_STRING_LITERAL.search(text) is not None
-
-
-class TestKwargTrailing:
-    """Match keyword name= at end with no value started."""
-
-    @pytest.mark.parametrize(
-        ("text", "name"),
-        [
-            ("key=", "key"),
-            ("key =", "key"),
-            ("key = ", "key"),
-            ("f(key=", "key"),
-            ("default=", "default"),
-        ],
-    )
-    def test_match(self, text: str, name: str) -> None:
-        m = _RE_KWARG_TRAILING.search(text)
-        assert m is not None
-        assert m.group(1) == name
-
-    @pytest.mark.parametrize(
-        "text",
-        [
-            "",
-            "key",
-            "key=1",
-            "=",
-            "= ",
-        ],
-    )
-    def test_no_match(self, text: str) -> None:
-        assert _RE_KWARG_TRAILING.search(text) is None
-
-
-class TestDottedIdentifierWs:
-    """Match trailing dotted identifier with optional trailing whitespace."""
-
-    @pytest.mark.parametrize(
-        ("text", "expected"),
-        [
-            ("os.getenv", "os.getenv"),
-            ("os.getenv ", "os.getenv"),
-            ("os.getenv  ", "os.getenv"),
-            ("x = os.path", "os.path"),
-            ("func", "func"),
-        ],
-    )
-    def test_match(self, text: str, expected: str) -> None:
-        m = _RE_DOTTED_IDENTIFIER_WS.search(text)
-        assert m is not None
-        assert m.group(1) == expected
-
-    @pytest.mark.parametrize(
-        "text",
-        [
-            "",
-            "   ",
-        ],
-    )
-    def test_no_match(self, text: str) -> None:
-        assert _RE_DOTTED_IDENTIFIER_WS.search(text) is None
 
 
 class TestAliasGetenv:

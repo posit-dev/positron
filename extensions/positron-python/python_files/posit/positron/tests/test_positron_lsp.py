@@ -5,6 +5,7 @@
 
 """Tests for the Positron Language Server (positron_lsp.py)."""
 
+import ast
 import asyncio
 import contextlib
 import gc
@@ -1397,6 +1398,10 @@ class TestCompletions:
             pytest.param('f"{[1][0:d', id="fstring_slice"),
             pytest.param('f"{(lambda: d', id="fstring_lambda"),
             pytest.param('f"{ {1: d', id="fstring_dict"),
+            pytest.param('print("d[", d', id="after_subscript_text"),
+            pytest.param("f\"config['{d", id="fstring_field_after_subscript_text"),
+            pytest.param('f"plot({d', id="fstring_field_after_call_text"),
+            pytest.param("print(\n    d", id="multiline_call"),
             pytest.param('f"{x.shape[0]} rows of {d', id="fstring_field_after_period"),
             pytest.param('print("Done.", d', id="after_period_in_string"),
             pytest.param("x = 1.5 * d", id="after_float"),
@@ -1488,6 +1493,264 @@ class TestCompletions:
         server = create_test_server(namespace)
         text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
         assert [c.label for c in self._completions(server, text_document)] == [expected_label]
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            # Lists and tuples
+            pytest.param('df.groupby(["', id="list"),
+            pytest.param('df.groupby(["alpha", "', id="list_second_item"),
+            pytest.param('df.groupby(by=["alpha", "', id="list_keyword"),
+            pytest.param('df.nlargest(5, ["alpha", "', id="list_second_argument"),
+            pytest.param('df.drop_duplicates(("alpha", "', id="tuple"),
+            pytest.param('df.groupby([f(1, 2), g["a", "b"], "', id="list_after_nested_commas"),
+            pytest.param('df.groupby(["a,b", "', id="list_after_comma_in_string"),
+            pytest.param('pldf.select(["alpha", "', id="polars_list"),
+            # Later positional arguments
+            pytest.param('pldf.sort("alpha", "', id="polars_sort_second_column"),
+            pytest.param('pldf.explode("alpha", "', id="polars_explode_second_column"),
+            pytest.param('pldf.join(pldf, "', id="polars_join_positional"),
+            pytest.param('pldf.remove("', id="polars_remove"),
+            pytest.param('df.join(df, "', id="join_positional"),
+            pytest.param('df.merge(df, "inner", "', id="merge_on_positional"),
+            pytest.param('df.merge(df, "inner", None, "', id="merge_left_on_positional"),
+            pytest.param('df.merge(df, "inner", None, "alpha", "', id="merge_right_on_positional"),
+            pytest.param('df.pivot_table("alpha", "', id="pivot_table_index_positional"),
+            pytest.param('df.pivot_table("alpha", "beta", "', id="pivot_table_columns_positional"),
+            pytest.param('df.rolling(2, on="', id="rolling"),
+            pytest.param('pldf.select(*["alpha", "', id="polars_unpacked_list"),
+            # Dict keys
+            pytest.param('df.rename(columns={"', id="dict"),
+            pytest.param('df.rename(columns={"alpha": "a", "', id="dict_second_key"),
+            pytest.param('df.agg({"', id="dict_positional"),
+            pytest.param('df.agg({"alpha": ["min", "max"], "', id="dict_after_list_value"),
+            pytest.param('df.pivot_table(aggfunc={"', id="dict_aggfunc"),
+            pytest.param('pldf.rename({"', id="polars_rename"),
+            pytest.param('pldf.cast({"', id="polars_cast"),
+            # Indexers
+            pytest.param('df.loc[:, "', id="loc"),
+            pytest.param('df.loc[:, ["', id="loc_list"),
+            pytest.param('df.loc[:, ["alpha", "', id="loc_list_second_item"),
+            pytest.param('df.loc[("a", "b"), "', id="loc_after_tuple"),
+            pytest.param('df.loc[df["alpha"] > 1, "', id="loc_after_mask"),
+            pytest.param('df.loc[:, "alpha":"', id="loc_slice_stop"),
+            pytest.param('df.loc[:, : "', id="loc_slice_stop_without_start"),
+            pytest.param('df.loc["a":"b", start:"', id="loc_slice_stop_after_name"),
+            pytest.param('df.at[0, "', id="at"),
+            # Arbitrary keyword arguments
+            pytest.param('pldf.select(x="', id="polars_select_keyword"),
+            pytest.param('pldf.with_columns("alpha", x="', id="polars_with_columns_keyword"),
+            pytest.param('pldf.group_by(x="', id="polars_group_by_keyword"),
+            pytest.param('df.agg(total=("', id="named_aggregation"),
+            # More than one line
+            pytest.param('df.groupby(\n    "', id="multiline"),
+            pytest.param('df.groupby(\r\n    "', id="multiline_crlf"),
+            pytest.param(
+                'df.sort_values(\n    by=[\n        "alpha",\n        "', id="multiline_list"
+            ),
+            pytest.param(
+                'df.rename(\n    columns={\n        "alpha": "a",\n        "', id="multiline_dict"
+            ),
+            pytest.param("df.groupby(  # (it's, a comment\n    \"", id="multiline_comment"),
+            pytest.param('df.loc[\n    :,\n    "', id="multiline_loc"),
+            pytest.param('print(1\ndf.groupby("', id="after_unclosed_call"),
+            pytest.param('x = 1)\ndf.groupby("', id="after_unmatched_bracket"),
+            # Prefixes and f-string fields
+            pytest.param('df.groupby(by=r"', id="raw_string"),
+            pytest.param("f\"{df.groupby(['alpha', '", id="fstring_field"),
+            pytest.param('print("df.drop(", df.groupby("', id="after_call_text"),
+        ],
+    )
+    def test_column_completions_by_context(self, source: str) -> None:
+        """Test that column names are offered wherever the cursor's argument takes them."""
+        data = {"alpha": [1], "beta": [2]}
+        server = create_test_server({"df": pd.DataFrame(data), "pldf": pl.DataFrame(data)})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        completions = self._completions(server, text_document)
+        assert {c.label for c in completions} == {"alpha", "beta"}
+
+    @pytest.mark.parametrize(
+        "source",
+        [
+            pytest.param('df.rename(columns={"alpha": "', id="dict_value"),
+            pytest.param('df.agg({"alpha": ["', id="dict_list_value"),
+            pytest.param('df.rename({"', id="rename_row_labels"),
+            pytest.param('df.agg("', id="agg_function_name"),
+            pytest.param('df.agg(["', id="agg_function_name_list"),
+            pytest.param('df.groupby({"', id="groupby_dict"),
+            pytest.param('df.groupby([["', id="nested_list"),
+            pytest.param('df.loc["', id="loc_row"),
+            pytest.param('df.loc[["', id="loc_row_list"),
+            pytest.param('df.loc[("alpha", "', id="loc_row_tuple"),
+            pytest.param('df.loc["a":"', id="loc_row_slice_stop"),
+            pytest.param('df["a":"', id="row_slice_stop"),
+            pytest.param('df.loc[:, lambda x: "', id="loc_lambda"),
+            pytest.param('df.at[0, "alpha":"', id="at_slice_stop"),
+            pytest.param('df.at["', id="at_row"),
+            pytest.param('df.at[0, ["', id="at_list"),
+            pytest.param('df.iloc[0, "', id="iloc"),
+            pytest.param('df.agg(total=("alpha", "', id="named_aggregation_function"),
+            pytest.param('df.agg(total="', id="named_aggregation_without_tuple"),
+            pytest.param('df.assign(x="', id="assign_value"),
+            pytest.param('pldf.filter(alpha="', id="polars_filter_value"),
+            pytest.param('pldf.select(x=["', id="polars_literal_list"),
+            pytest.param('pldf.filter(x == "', id="comparison"),
+            pytest.param('df.groupby(print("', id="nested_call"),
+            pytest.param('df.groupby("alpha")\nprint("', id="after_call"),
+            pytest.param('f().df.groupby("', id="attribute_of_call"),
+        ],
+    )
+    def test_no_column_completions_by_context(self, source: str, tmp_path: Path) -> None:
+        """Test that column names aren't offered for strings that aren't column names."""
+        data = {"alpha": [1], "beta": [2]}
+        namespace = {"df": pd.DataFrame(data), "pldf": pl.DataFrame(data)}
+        server = create_test_server(namespace, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
+
+    @pytest.mark.parametrize(
+        ("source", "expected_labels"),
+        [
+            pytest.param('["', {"data.csv"}, id="list"),
+            pytest.param('x in ["', {"data.csv"}, id="list_after_keyword"),
+            pytest.param('open(\n    "', {"data.csv"}, id="multiline_call"),
+            pytest.param('x["', set(), id="subscript"),
+            pytest.param('f()["', set(), id="subscript_of_call"),
+        ],
+    )
+    def test_paths_by_context(self, source: str, expected_labels: set[str], tmp_path: Path) -> None:
+        """Test that file paths are offered in lists and calls, but not in subscripts."""
+        (tmp_path / "data.csv").touch()
+        server = create_test_server(root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert {c.label for c in self._completions(server, text_document)} == expected_labels
+
+    @pytest.mark.parametrize(
+        ("source", "expected"),
+        [
+            pytest.param('df.groupby("|")', 'df.groupby("net.total")', id="empty"),
+            pytest.param('df.groupby("', 'df.groupby("net.total"', id="unclosed"),
+            pytest.param('df.groupby("net.|")', 'df.groupby("net.total")', id="after_dot"),
+            pytest.param('df.groupby("unit pr|")', 'df.groupby("unit price")', id="after_space"),
+            pytest.param('df.loc[:, ["net.', 'df.loc[:, ["net.total"', id="list_after_dot"),
+            pytest.param('df["net.|"]', 'df["net.total"]', id="subscript_after_dot"),
+            pytest.param('d["a-b|"]', 'd["a-b.c"]', id="dict_key_after_hyphen"),
+            pytest.param('os.getenv("A.|")', 'os.getenv("A.B")', id="environment_variable"),
+            pytest.param('"🚀", df["🚀 a|"]', '"🚀", df["🚀 a.b"]', id="emoji"),
+            pytest.param("df.groupby('dr|')", r"df.groupby('driver\'s age')", id="same_quote"),
+            pytest.param('df.groupby("dr|")', 'df.groupby("driver\'s age")', id="other_quote"),
+            pytest.param("df['dr", r"df['driver\'s age'", id="subscript_same_quote"),
+        ],
+    )
+    def test_accept_key(self, source: str, expected: str, monkeypatch) -> None:
+        """Test that accepting a key replaces what was typed and leaves a valid string."""
+        columns = ["net.total", "unit price", "🚀 a.b", "driver's age"]
+        namespace = {
+            "df": pd.DataFrame({column: [] for column in columns}),
+            "d": {"a-b.c": 1},
+            "os": os,
+        }
+        monkeypatch.setenv("A.B", "")
+        server = create_test_server(namespace)
+        before, _, after = source.partition("|")
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, before + after)
+
+        edit = self._completions(server, text_document, len(before))[0].text_edit
+
+        assert isinstance(edit, InsertReplaceEdit)
+        cursor = text_document.position_to_client_units(ServerTextPosition(0, len(before)))
+        assert edit.insert.end == cursor
+        typed = before.encode("utf-16-le")[: edit.insert.start.character * 2].decode("utf-16-le")
+        assert typed + edit.new_text + after == expected
+
+    @pytest.mark.parametrize(
+        ("source", "key"),
+        [
+            pytest.param('d["C:', "C:\\Users\\me", id="backslash"),
+            pytest.param('d[r"C:', "C:\\Users\\me", id="raw_string"),
+            pytest.param('d[Rb"C:', "C:\\Users\\me", id="raw_bytes"),
+            pytest.param('d[bR"C:', "C:\\Users\\me", id="bytes_raw"),
+            pytest.param("d['a", "a\\'b", id="backslash_before_quote"),
+        ],
+    )
+    def test_accept_key_with_backslash(self, source: str, key: str) -> None:
+        """Test that accepting a key with a backslash leaves a string with the same value."""
+        server = create_test_server({"d": {key: 1}})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        (completion,) = self._completions(server, text_document)
+        assert isinstance(completion.text_edit, InsertReplaceEdit)
+        accepted = source[: completion.text_edit.insert.start.character]
+        value = ast.literal_eval(accepted.removeprefix("d[") + completion.text_edit.new_text)
+        assert (value.decode() if isinstance(value, bytes) else value) == key
+
+    def test_accept_key_in_middle_of_word(self) -> None:
+        """Test that replacing, instead of inserting, also removes the rest of the word."""
+        server = create_test_server({"df": pd.DataFrame({"alpha": []})})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, 'df["alxyz"]')
+        (completion,) = self._completions(server, text_document, len('df["al'))
+        assert completion.text_edit == InsertReplaceEdit(
+            new_text="alpha",
+            insert=Range(Position(0, 4), Position(0, 6)),
+            replace=Range(Position(0, 4), Position(0, 9)),
+        )
+
+    @pytest.mark.parametrize("source", ['print("some text \\\nx', 'df["some text \\\nx'])
+    def test_no_keys_in_continued_string(self, source: str, tmp_path: Path) -> None:
+        """Test that a string that started on an earlier line isn't completed as a key."""
+        server = create_test_server({"df": pd.DataFrame({"x": []})}, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        assert self._completions(server, text_document) == []
+
+    def test_no_columns_with_other_types(self) -> None:
+        """Test that columns that aren't strings aren't offered in a string."""
+        server = create_test_server({"df": pd.DataFrame({"alpha": [], 0: []})})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, 'df.loc[:, "')
+        assert [c.label for c in self._completions(server, text_document)] == ["alpha"]
+
+    @pytest.mark.parametrize(
+        ("source", "expected_labels"),
+        [
+            pytest.param('d[\n    "', {'key"'}, id="dict_key"),
+            pytest.param('d["other", "', set(), id="tuple_key"),
+            pytest.param('f().d["', set(), id="attribute_of_call"),
+            pytest.param('os.getenv(\n    "', {f'{TEST_ENVIRONMENT_VARIABLE}"'}, id="getenv"),
+            pytest.param('os.getenv(\n    "HOME",\n    "', set(), id="getenv_default"),
+        ],
+    )
+    def test_keys_by_context(
+        self, source: str, expected_labels: set[str], tmp_path: Path, monkeypatch
+    ) -> None:
+        """Test that keys and environment variables depend on the enclosing call or subscript."""
+        server = create_test_server({"d": {"key": 1}, "os": os}, root_path=tmp_path)
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        with patch.dict(os.environ, clear=True):
+            monkeypatch.setenv(TEST_ENVIRONMENT_VARIABLE, "")
+            completions = self._completions(server, text_document)
+        assert {c.label for c in completions} == expected_labels
+
+    @pytest.mark.parametrize(
+        ("source", "expected_labels"),
+        [
+            pytest.param("func(\n    ", {"arg=", "other="}, id="multiline"),
+            pytest.param("func(\n    arg=1,\n    ", {"other="}, id="multiline_already_provided"),
+            pytest.param("func(  # note\n    o", {"other="}, id="multiline_partial_name"),
+            pytest.param("func(g(arg=1), ", {"arg=", "other="}, id="after_nested_keyword"),
+            pytest.param('func("arg=1", ', {"arg=", "other="}, id="after_keyword_in_string"),
+            pytest.param("func([", set(), id="list_item"),
+            pytest.param("func(1 + ", set(), id="operand"),
+            pytest.param("func([1), ", set(), id="after_unclosed_list"),
+            pytest.param("func(arg=", set(), id="value"),
+            pytest.param('f"func({d', set(), id="call_in_fstring_text"),
+            pytest.param('f"{func(', {"arg=", "other="}, id="call_in_fstring_field"),
+            pytest.param('print("func(", d', set(), id="call_in_string"),
+        ],
+    )
+    def test_parameters_by_context(self, source: str, expected_labels: set[str]) -> None:
+        """Test that parameter names are only offered where an argument starts."""
+        server = create_test_server({"func": lambda arg, other: (arg, other)})
+        text_document = create_text_document(server, TEST_DOCUMENT_URI, source)
+        completions = self._completions(server, text_document)
+        assert {c.label for c in completions if c.detail == "parameter"} == expected_labels
 
     def test_no_magics_in_fstring_field(self) -> None:
         """Test that magics aren't offered in an f-string field that starts a line."""
