@@ -12,7 +12,7 @@ import { IEditorGroupView } from './editor.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
 import { Disposable, DisposableMap, DisposableStore } from '../../../../base/common/lifecycle.js';
-import { EditorResourceAccessor, IEditorCommandsContext, SideBySideEditor } from '../../../common/editor.js';
+import { EditorResourceAccessor, GroupModelChangeKind, IEditorCommandsContext, SideBySideEditor } from '../../../common/editor.js';
 import { CANVAS_WEBVIEW_VIEW_TYPE } from '../../../common/positronCanvasIdentity.js';
 import { IAction, Separator, SubmenuAction } from '../../../../base/common/actions.js';
 import { actionTooltip } from '../../../../platform/positronActionBar/common/helpers.js';
@@ -148,6 +148,18 @@ export class EditorActionBarFactory extends Disposable {
 
 			// Raise the onDidActionsChange event.
 			this._onDidActionsChangeEmitter.fire();
+		}));
+
+		// When editors open, close, or move, the index of the active editor can change without
+		// a change of the active editor. Re-render, so that the actions get the new index.
+		this._register(this._editorGroup.onDidModelChange(e => {
+			switch (e.kind) {
+				case GroupModelChangeKind.EDITOR_OPEN:
+				case GroupModelChangeKind.EDITOR_CLOSE:
+				case GroupModelChangeKind.EDITOR_MOVE:
+					this._onDidActionsChangeEmitter.fire();
+					break;
+			}
 		}));
 	}
 
@@ -312,11 +324,18 @@ export class EditorActionBarFactory extends Disposable {
 		const secondaryActions: IAction[] = [];
 		const submenuDescriptors = new Set<SubmenuDescriptor>();
 		const options = {
-			// Resolve the primary side's URI so the argument is forwarded correctly for
-			// diff editors (e.g. the save-conflict editor), whose `resource` getter returns
-			// undefined when the two sides differ. This matches how the upstream editor
-			// title bar (EditorGroupView) builds the same EditorTitle menu actions.
-			arg: EditorResourceAccessor.getOriginalUri(this._editorGroup.activeEditor, { supportSideBySide: SideBySideEditor.PRIMARY }),
+			args: [
+				// Resolve the primary side's URI so the argument is forwarded correctly for
+				// diff editors (e.g. the save-conflict editor), whose `resource` getter returns
+				// undefined when the two sides differ. This matches how the upstream editor
+				// title bar (EditorGroupView) builds the same EditorTitle menu actions.
+				EditorResourceAccessor.getOriginalUri(this._editorGroup.activeEditor, { supportSideBySide: SideBySideEditor.PRIMARY }),
+				// Also say which group and editor this action bar belongs to, as upstream's
+				// editor title toolbar does. Without it, commands such as Close look the URI
+				// up and can act on another editor, for example a plain editor for the file
+				// of a diff, or the active editor of another group. See #17990.
+				this.editorCommandsContext()
+			],
 			shouldForwardArgs: true
 		} satisfies IMenuActionOptions;
 		for (const [group, actions] of menu.getActions(options)) {

@@ -3,9 +3,9 @@
  *  Licensed under the Elastic License 2.0. See LICENSE.txt for license information.
  *--------------------------------------------------------------------------------------------*/
 
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
-import { Event } from '../../../../../../base/common/event.js';
+import { Emitter, Event } from '../../../../../../base/common/event.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { ModifierKeyEmitter } from '../../../../../../base/browser/dom.js';
 import { IAction } from '../../../../../../base/common/actions.js';
@@ -18,9 +18,12 @@ import { createTestContainer } from '../../../../../../test/vitest/positronTestC
 import { setupRTLRenderer } from '../../../../../../test/vitest/reactTestingLibrary.js';
 import { stubInterface } from '../../../../../../test/vitest/stubInterface.js';
 import { PositronActionBarContextProvider } from '../../../../../../platform/positronActionBar/browser/positronActionBarContext.js';
+import { GroupModelChangeKind } from '../../../../../common/editor.js';
+import { IGroupModelChangeEvent } from '../../../../../common/editor/editorGroupModel.js';
 import { DiffEditorInput } from '../../../../../common/editor/diffEditorInput.js';
 import { TestEditorInput } from '../../../../../test/browser/workbenchTestServices.js';
 import { IEditorGroupView } from '../../editor.js';
+import { EditorActionBar } from '../../editorActionBar.js';
 import { EditorActionBarFactory } from '../../editorActionBarFactory.js';
 
 describe('EditorActionBarFactory', () => {
@@ -45,7 +48,7 @@ describe('EditorActionBarFactory', () => {
 		const menu = stubInterface<IMenu>({
 			onDidChange: Event.None,
 			getActions: (options?: IMenuActionOptions) => {
-				capturedArgs.push(options?.arg);
+				capturedArgs.push(options?.args?.[0]);
 				return [];
 			},
 			dispose: () => { },
@@ -53,10 +56,13 @@ describe('EditorActionBarFactory', () => {
 		const menuService = stubInterface<IMenuService>({ createMenu: () => menu });
 
 		const group = stubInterface<IEditorGroupView>({
+			id: 1,
 			activeEditor: diffInput,
 			activeEditorPane: undefined,
+			getIndexOfEditor: () => 0,
 			scopedContextKeyService: ctx.get(IContextKeyService),
 			onDidActiveEditorChange: Event.None,
+			onDidModelChange: Event.None,
 		});
 
 		const factory = ctx.disposables.add(new EditorActionBarFactory(
@@ -67,7 +73,7 @@ describe('EditorActionBarFactory', () => {
 		));
 		factory.create();
 
-		// Every menu read forwards the modified-side URI, never undefined.
+		// Every menu read forwards the modified-side URI first, never undefined.
 		expect(capturedArgs.length).toBeGreaterThan(0);
 		expect(capturedArgs.every(arg => arg === modified.resource)).toBe(true);
 	});
@@ -97,10 +103,13 @@ describe('EditorActionBarFactory split-button dedup', () => {
 			}),
 		});
 		const group = stubInterface<IEditorGroupView>({
+			id: 1,
 			activeEditor: ctx.disposables.add(new TestEditorInput(URI.file('/workspace/report.qmd'), 'test.qmd')),
 			activeEditorPane: undefined,
+			getIndexOfEditor: () => 0,
 			scopedContextKeyService: ctx.get(IContextKeyService),
 			onDidActiveEditorChange: Event.None,
+			onDidModelChange: Event.None,
 		});
 		const factory = ctx.disposables.add(new EditorActionBarFactory(
 			group, ctx.get(IContextKeyService), ctx.get(IKeybindingService), menuService,
@@ -209,6 +218,7 @@ describe('EditorActionBarFactory "Move into new window" button', () => {
 			getIndexOfEditor: candidate => candidate === editor ? 2 : -1,
 			scopedContextKeyService: ctx.get(IContextKeyService),
 			onDidActiveEditorChange: Event.None,
+			onDidModelChange: Event.None,
 		});
 		const factory = ctx.disposables.add(new EditorActionBarFactory(
 			group, ctx.get(IContextKeyService), ctx.get(IKeybindingService), menuService,
@@ -224,5 +234,99 @@ describe('EditorActionBarFactory "Move into new window" button', () => {
 		await user.click(screen.getByRole('button', { name: 'Move into new window' }));
 
 		expect(executeCommand).toHaveBeenCalledWith('workbench.action.moveEditorToNewWindow', { groupId: 7, editorIndex: 2 });
+	});
+});
+
+describe('EditorActionBarFactory menu actions', () => {
+	const ctx = createTestContainer().withReactServices().build();
+	const rtl = setupRTLRenderer(() => ctx.reactServices);
+	let onDidModelChange: Emitter<IGroupModelChangeEvent>;
+
+	beforeEach(() => {
+		onDidModelChange = ctx.disposables.add(new Emitter<IGroupModelChangeEvent>());
+	});
+	afterEach(() => ModifierKeyEmitter.disposeInstance());
+
+	// With `workbench.editor.showTabs` set to `single` or `none`, the Close button of an
+	// editor moves into the action bar. The Close command finds its editor from the
+	// command arguments. A diff's URI alone matches a plain editor for the same file (or
+	// nothing), so the action bar must also say which group and editor it belongs to.
+	// See https://github.com/posit-dev/positron/issues/17990.
+	const renderDiffActionBar = () => {
+		const original = ctx.disposables.add(new TestEditorInput(URI.file('/workspace/a.txt.orig'), 'test.original'));
+		const modified = ctx.disposables.add(new TestEditorInput(URI.file('/workspace/a.txt'), 'test.modified'));
+		const diffInput = ctx.disposables.add(
+			ctx.instantiationService.createInstance(DiffEditorInput, undefined, undefined, original, modified, undefined)
+		);
+		let diffIndex = 1;
+		const menuService = stubInterface<IMenuService>({
+			createMenu: (id: MenuId) => stubInterface<IMenu>({
+				onDidChange: Event.None,
+				// Build the Close action the way the menu service does: with the options
+				// that the factory passes.
+				getActions: (options?: IMenuActionOptions) => id === MenuId.EditorTitle ?
+					[['navigation', [ctx.instantiationService.createInstance(
+						MenuItemAction,
+						{ id: 'workbench.action.closeActiveEditor', title: 'Close' },
+						undefined,
+						options,
+						undefined,
+						undefined,
+					)]]] :
+					[],
+				dispose: () => { },
+			}),
+		});
+		const group = stubInterface<IEditorGroupView>({
+			id: 7,
+			activeEditor: diffInput,
+			activeEditorPane: undefined,
+			getIndexOfEditor: candidate => candidate === diffInput ? diffIndex : -1,
+			scopedContextKeyService: ctx.get(IContextKeyService),
+			onDidActiveEditorChange: Event.None,
+			onDidModelChange: onDidModelChange.event,
+		});
+		const factory = ctx.disposables.add(new EditorActionBarFactory(
+			group, ctx.get(IContextKeyService), ctx.get(IKeybindingService), menuService,
+		));
+		const executeCommand = vi.spyOn(ctx.get(ICommandService), 'executeCommand').mockResolvedValue(undefined);
+		// EditorActionBar re-renders when the factory reports that its actions changed.
+		rtl.render(<EditorActionBar editorActionBarFactory={factory} />);
+		return {
+			modified,
+			executeCommand,
+			setDiffIndex: (index: number) => { diffIndex = index; },
+		};
+	};
+
+	it('passes its own group and editor to the Close command of a diff editor', async () => {
+		const { modified, executeCommand } = renderDiffActionBar();
+
+		const user = userEvent.setup();
+		await user.click(screen.getByRole('button', { name: 'Close' }));
+
+		expect(executeCommand).toHaveBeenCalledWith(
+			'workbench.action.closeActiveEditor',
+			modified.resource,
+			{ groupId: 7, editorIndex: 1 },
+		);
+	});
+
+	it('passes the new editor index after an editor opens before the diff', async () => {
+		const { modified, executeCommand, setDiffIndex } = renderDiffActionBar();
+
+		// An editor opens in the background at index 0, so the diff moves to index 2
+		// without a change of the active editor.
+		setDiffIndex(2);
+		act(() => onDidModelChange.fire({ kind: GroupModelChangeKind.EDITOR_OPEN, editorIndex: 0 }));
+
+		const user = userEvent.setup();
+		await user.click(screen.getByRole('button', { name: 'Close' }));
+
+		expect(executeCommand).toHaveBeenCalledWith(
+			'workbench.action.closeActiveEditor',
+			modified.resource,
+			{ groupId: 7, editorIndex: 2 },
+		);
 	});
 });
