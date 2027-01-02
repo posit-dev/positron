@@ -70,9 +70,9 @@ export type ActionBarButtonProps =
  * ActionBarButtonIcon component.
  *
  * Renders an icon with the standard action bar button styling.
- * This is used in ActionBarButtonFace but is exported to allow
+ * This is used in the button face but is exported to allow
  * you to compose the contents of ActionBarButton if needed when
- * ActionBarButtonFace isn't sufficient.
+ * the standard button face isn't sufficient.
  */
 export const ActionBarButtonIcon = (props: {
 	icon: IconType;
@@ -98,9 +98,9 @@ export const ActionBarButtonIcon = (props: {
  * ActionBarButtonLabel component.
  *
  * Renders a label with the standard action bar button styling.
- * This is used in ActionBarButtonFace but is exported to allow
+ * This is used in the button face but is exported to allow
  * you to compose the contents of ActionBarButton if needed when
- * ActionBarButtonFace isn't sufficient.
+ * the standard button face isn't sufficient.
  */
 export const ActionBarButtonLabel = (props: {
 	label: string;
@@ -149,51 +149,48 @@ export const ActionBarButton = forwardRef<
 	// https://github.com/microsoft/vscode/issues/181739#issuecomment-1779701917
 	const ariaLabel = props.ariaLabel ? props.ariaLabel : props.label;
 
-	/**
-	 * ActionBarButtonFace component.
-	 * @returns The rendered component.
-	 */
-	const ActionBarButtonFace = () => {
-		return (
-			<div aria-hidden='true' className='action-bar-button-face' data-testid={props.dataTestId}>
-				{props.icon &&
-					<ActionBarButtonIcon
-						dropdownIndicator={props.dropdownIndicator}
-						icon={props.icon}
-						style={props.iconStyle}
+	// The button face. This is an element, not a component defined here. A component defined during
+	// render has a new type each time, so React would replace its DOM node on every re-render. If
+	// that node is under the pointer, the button can miss the mouse leave event.
+	const buttonFace = (
+		<div aria-hidden='true' className='action-bar-button-face' data-testid={props.dataTestId}>
+			{props.icon &&
+				<ActionBarButtonIcon
+					dropdownIndicator={props.dropdownIndicator}
+					icon={props.icon}
+					style={props.iconStyle}
+				/>
+			}
+			{props.iconImageSrc &&
+				<div
+					className={positronClassNames(
+						'action-bar-button-icon',
+					)}
+				>
+					<img
+						src={props.iconImageSrc}
+						style={{
+							height: props.iconHeight ?? 16,
+							width: props.iconWidth ?? 16
+						}}
 					/>
-				}
-				{props.iconImageSrc &&
-					<div
-						className={positronClassNames(
-							'action-bar-button-icon',
-						)}
-					>
-						<img
-							src={props.iconImageSrc}
-							style={{
-								height: props.iconHeight ?? 16,
-								width: props.iconWidth ?? 16
-							}}
-						/>
-					</div>
-				}
-				{props.label &&
-					<ActionBarButtonLabel
-						hasIcon={!!(props.icon || props.iconImageSrc)}
-						label={props.label}
-						maxTextWidth={props.maxTextWidth}
-					/>
-				}
-				{props.children}
-				{props.dropdownIndicator === 'enabled' &&
-					<div className='action-bar-button-drop-down-container'>
-						<div className='action-bar-button-drop-down-arrow codicon codicon-positron-drop-down-arrow' />
-					</div>
-				}
-			</div >
-		);
-	};
+				</div>
+			}
+			{props.label &&
+				<ActionBarButtonLabel
+					hasIcon={!!(props.icon || props.iconImageSrc)}
+					label={props.label}
+					maxTextWidth={props.maxTextWidth}
+				/>
+			}
+			{props.children}
+			{props.dropdownIndicator === 'enabled' &&
+				<div className='action-bar-button-drop-down-container'>
+					<div className='action-bar-button-drop-down-arrow codicon codicon-positron-drop-down-arrow' />
+				</div>
+			}
+		</div>
+	);
 
 	// Render.
 	if (props.dropdownIndicator !== 'enabled-split') {
@@ -216,7 +213,7 @@ export const ActionBarButton = forwardRef<
 				onMouseLeave={props.onMouseLeave}
 				onPressed={props.onPressed}
 			>
-				<ActionBarButtonFace />
+				{buttonFace}
 			</Button>
 		);
 	} else {
@@ -240,7 +237,7 @@ export const ActionBarButton = forwardRef<
 					onMouseLeave={props.onMouseLeave}
 					onPressed={props.onPressed}
 				>
-					<ActionBarButtonFace />
+					{buttonFace}
 				</Button>
 				<Button
 					ref={dropdownButtonRef}
