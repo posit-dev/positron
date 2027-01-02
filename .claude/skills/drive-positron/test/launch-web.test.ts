@@ -116,6 +116,19 @@ test('--web gives the browser the CDP port, its own profile, the other app argum
 	assert.equal(args.at(-1), json.url);
 });
 
+test('--web runs the browser headless on macOS only, and --show-window shows it', { skip }, () => {
+	const headless = () => argsOf('browser').includes('--headless=new');
+	assert.equal(headless(), process.platform === 'darwin');
+	const r = launch(['--show-window']);
+	const out: Launched | undefined = r.status === 0 ? JSON.parse(String(r.stdout).trim().split('\n').pop()!) : undefined;
+	try {
+		assert.ok(out, String(r.stderr));
+		assert.ok(!headless());
+	} finally {
+		for (const pid of [out?.pid, out?.serverPid]) { if (pid) { try { process.kill(pid); } catch { /* already gone */ } } }
+	}
+});
+
 test('stop.sh stops the browser and the server, and removes the run directory', { skip }, () => {
 	assert.ok(json, String(run?.stderr));
 	const s = spawnSync('bash', [join(scripts, 'stop.sh'), '--cdp-port', String(json.cdpPort), '--run-dir', json.runDir, '--timeout', '5'], { encoding: 'utf8', env: { ...process.env, POSITRON_LAUNCH_TMP: join(tmp, 'runs') } });

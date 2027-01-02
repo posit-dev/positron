@@ -212,8 +212,15 @@ suite('BaseWindow - hidden window mode', () => {
 
 	teardown(() => sinon.restore());
 
-	function environment(args: Partial<NativeParsedArgs>, extensionTests: boolean): IEnvironmentMainService {
+	// --- Start Positron ---
+	// Added isBuilt: --hidden-window is also honored when running from source.
+	// function environment(args: Partial<NativeParsedArgs>, extensionTests: boolean): IEnvironmentMainService {
+	function environment(args: Partial<NativeParsedArgs>, extensionTests: boolean, isBuilt = true): IEnvironmentMainService {
+		// --- End Positron ---
 		return upcastPartial<IEnvironmentMainService>({
+			// --- Start Positron ---
+			isBuilt,
+			// --- End Positron ---
 			args: { _: [], ...args },
 			extensionTestsLocationURI: extensionTests ? URI.file('/tests') : undefined
 		});
@@ -227,6 +234,15 @@ suite('BaseWindow - hidden window mode', () => {
 			isHiddenWindowMode(environment({ 'hidden-window': true }, true)),
 		], [false, false, false, true]);
 	});
+
+	// --- Start Positron ---
+	test('isHiddenWindowMode honors --hidden-window without extension tests when running from source', () => {
+		assert.deepStrictEqual([
+			isHiddenWindowMode(environment({}, false, false)),
+			isHiddenWindowMode(environment({ 'hidden-window': true }, false, false)),
+		], [false, true]);
+	});
+	// --- End Positron ---
 
 	function createWindow(hidden: boolean) {
 		const configurationService = new TestConfigurationService();

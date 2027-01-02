@@ -69,6 +69,13 @@ put after it is silently ignored. The header lists both, and the app arguments
 the launcher supplies. Do not opt out of those unless the scenario is what they
 suppress.
 
+On macOS the window is hidden, so that it does not take focus from the user;
+everything here works the same without it. Pass `--show-window` when the user
+wants to watch, or when the scenario is about the native window itself
+(fullscreen, minimize, focus). On Windows and Linux the window shows unless you
+pass `--hidden-window` after the `--`. A hidden window works on Windows but
+draws only about one frame per second, so many steps take 2 to 4 times as long.
+
 The profile is a copy of `$POSITRON_DEV_USER_DATA_DIR` or `~/.positron-dev`,
 or of `--source-user-data-dir`. To avoid reading your own profile, make a
 minimal seed (`mkdir -p /tmp/seed/User` and a `settings.json` in it) and pass
@@ -377,6 +384,7 @@ A finding that depends on one of these is about the harness, not the product:
 
 - **Attach reports `connect ECONNREFUSED`:** the app exited after opening CDP.
   Read `logFile`.
+- **A hidden instance stops answering:** a native dialog may be waiting on the real screen, such as after picking a deleted folder in Open Recent. Ask the user to dismiss it, or stop the instance with `stop.sh`.
 - **`listen EINVAL`, or an IPC path over 103 characters (macOS, Linux):** the
   run-directory base is too long. Unset `$POSITRON_LAUNCH_TMP` or shorten it.
 - **Snapshot refs disappear:** look for a modal dialog in a screenshot, then

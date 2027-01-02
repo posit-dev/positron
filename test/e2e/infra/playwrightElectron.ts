@@ -39,6 +39,11 @@ export async function launch(options: LaunchOptions): Promise<{ electronProcess:
 	if (process.platform === 'linux') {
 		args.push('--disable-dev-shm-usage');
 	}
+
+	// Only a source build honors --hidden-window outside extension tests.
+	if (process.env.E2E_HIDE_WINDOWS === 'true' && !options.codePath) {
+		args.push('--hidden-window');
+	}
 	// --- End Positron ---
 
 	// the following args are required for running in docker as root

@@ -1153,6 +1153,17 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 				}
 
 				// --- Start Positron ---
+				// Nobody can answer a dialog in hidden window mode, and showing one
+				// would take focus. A stalled window may recover, so leave it be; a
+				// crashed one cannot, so quit. Both are already logged above.
+				if (isHiddenWindowMode(this.environmentMainService)) {
+					if (type === WindowError.PROCESS_GONE) {
+						await this.destroyWindow(false, false);
+						this.lifecycleMainService.quit();
+					}
+					return;
+				}
+
 				// Canvas mode hides this window. The dialogs below are parented
 				// to it, and a dialog on a hidden window is invisible (on macOS
 				// a sheet on a hidden NSWindow) yet blocks recovery awaiting an
@@ -1464,8 +1475,9 @@ export class CodeWindow extends BaseWindow implements ICodeWindow {
 		// --- Start Positron ---
 		// Only for a window that has never been shown: once it has opened, a
 		// later hide is deliberate (Canvas mode hides the IDE window), not an
-		// error, and must not be undone.
-		if (!this.environmentMainService.isBuilt && !this.environmentMainService.extensionTestsLocationURI && !wasLoaded && !this._win.isVisible()) {
+		// error, and must not be undone. Nor for --hidden-window, which never
+		// shows the window.
+		if (!isHiddenWindowMode(this.environmentMainService) && !this.environmentMainService.isBuilt && !this.environmentMainService.extensionTestsLocationURI && !wasLoaded && !this._win.isVisible()) {
 			const openWatchdog = this._register(new RunOnceScheduler(() => {
 				if (this._win && !this._win.isVisible() && !this._win.isMinimized()) {
 					this._win.show();

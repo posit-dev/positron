@@ -165,6 +165,16 @@ pnpm run e2e-failed
 pnpm exec playwright test <testName> --project e2e-electron --grep <someTag> --workers 3
 ```
 
+#### Hiding Test Windows
+
+Each test launches a Positron window that takes focus from what you're doing. To keep the windows hidden, set `E2E_HIDE_WINDOWS=true`:
+
+```shell
+E2E_HIDE_WINDOWS=true pnpm exec playwright test <testName> --project e2e-electron
+```
+
+Electron projects launch the app with `--hidden-window`, which only works when running from source, so it has no effect when `BUILD` is set. Browser projects run headless, which skips tests that need a headed browser. Headless Chromium is a separate download: `pnpm exec playwright install chromium-headless-shell`. This is off by default and in CI.
+
 #### UI Mode
 
 Launch Playwright’s UI mode for a graphical view of test traces, making debugging easier for complex interactions:

@@ -157,10 +157,16 @@ export interface IDefaultBrowserWindowOptionsOverrides {
 
 /**
  * Whether windows must never be shown or focused: `--hidden-window` is
- * only honored when running extension tests (`--extensionTestsPath`).
+ * only honored when running extension tests (`--extensionTestsPath`)
+ * or, in Positron, when running from source.
  */
 export function isHiddenWindowMode(environmentMainService: IEnvironmentMainService): boolean {
-	return environmentMainService.args['hidden-window'] === true && !!environmentMainService.extensionTestsLocationURI;
+	// --- Start Positron ---
+	// Also honor it when running from source, so UI automation can drive the app
+	// without taking focus from whoever is using the machine.
+	// return environmentMainService.args['hidden-window'] === true && !!environmentMainService.extensionTestsLocationURI;
+	return environmentMainService.args['hidden-window'] === true && (!!environmentMainService.extensionTestsLocationURI || !environmentMainService.isBuilt);
+	// --- End Positron ---
 }
 
 /**
@@ -265,10 +271,7 @@ export function defaultBrowserWindowOptions(accessor: ServicesAccessor, windowSt
 
 	if (overrides?.disableFullscreen) {
 		options.fullscreen = false;
-		// --- Start Positron ---
-		// eslint-disable-next-line react-hooks/rules-of-hooks
 	} else if (isMacintosh && !useNativeFullScreen(configurationService)) {
-		// --- End Positron ---
 		options.fullscreenable = false; // enables simple fullscreen mode
 	}
 
@@ -310,10 +313,7 @@ export function defaultBrowserWindowOptions(accessor: ServicesAccessor, windowSt
 			options.frame = false;
 		}
 
-		// --- Start Positron ---
-		// eslint-disable-next-line react-hooks/rules-of-hooks
 		if (useWindowControlsOverlay(configurationService)) {
-			// --- End Positron ---
 			if (isMacintosh) {
 				options.titleBarOverlay = true;
 			} else {
