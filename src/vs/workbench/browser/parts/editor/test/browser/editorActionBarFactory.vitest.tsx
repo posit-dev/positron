@@ -73,7 +73,7 @@ describe('EditorActionBarFactory', () => {
 		));
 		factory.create();
 
-		// Every menu read forwards the modified-side URI, never undefined.
+		// Every menu read forwards the modified-side URI first, never undefined.
 		expect(capturedArgs.length).toBeGreaterThan(0);
 		expect(capturedArgs.every(arg => arg === modified.resource)).toBe(true);
 	});
