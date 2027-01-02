@@ -140,6 +140,8 @@ const cases: Case[] = [
 	{ name: 'start-session bad language', run: ['start-session.sh', '--language', 'julia'], fail: true },
 	// The workspace's interpreter can lead its row with its environment ("uv: ws (Python 3.14.7)"): it is listed too.
 	{ name: 'start-session --name no row matches lists the language rows', run: ['start-session.sh', '--language', 'python', '--name', 'no-such-interpreter', '--new', '--timeout', '5'], fail: true, check: o => includes(o.json!.error, 'matches no Python interpreter the picker could pick') || (!o.json!.shown?.length && 'no rows shown') || (o.json!.shown.some((x: string) => !pythonRow(x)) && `not only Python rows: ${JSON.stringify(o.json!.shown)}`) || (!o.json!.shown.some((x: string) => found.pyName.split(' ').every(w => x.includes(w))) && `no row for ${found.pyName} in shown: ${JSON.stringify(o.json!.shown)}`) || void (found.pyRows = String(o.json!.shown.length)) },
+	// The picker's own action row (Create Python Environment) is not an interpreter, so --name never matches it.
+	{ name: 'start-session --name of an action row matches no interpreter', run: ['start-session.sh', '--language', 'python', '--name', 'Create Python Environment', '--new', '--timeout', '5'], fail: true, check: o => includes(o.json!.error, 'matches no Python interpreter the picker could pick') },
 	// No --name and several Python interpreters: the first in picker order (Suggested leads) starts, and the rest are named.
 	// A machine with one Python (as the case above listed) starts it with no picked/others.
 	{ name: 'start-session several interpreters match takes the first and names the others', run: ['start-session.sh', '--language', 'python', '--new'], check: o => keys(o.json, 'runtime', 'sessionId') || (Number(found.pyRows) > 1 && (keys(o.json, 'picked', 'others') || ((!pythonRow(o.json!.picked) && `picked ${o.json!.picked}`) || (o.json!.others?.some((x: string) => !pythonRow(x)) && `others: ${JSON.stringify(o.json!.others)}`) || logged(`start-session.sh -s=net1: ${o.json!.runtime} (first of: `)))) || void (found.pyFirst = o.json!.sessionId) },
@@ -208,6 +210,11 @@ const cases: Case[] = [
 	{ name: 'editor goto past the end', run: ['editor.sh', 'goto', '999'], fail: true, check: () => logged('editor.sh -s=net1: FAILED goto 999: ') },
 	// Go to Line puts a column past the line's end at its end: that is a failure, and says how long the line is.
 	{ name: 'editor goto past the line end', run: ['editor.sh', 'goto', '2:80'], fail: true, check: o => includes(o.json!.error, 'has only 35 characters') },
+	// Go to Line counts an emoji or CJK character as 2 columns, the status bar as 1: the cursor still lands on the column asked for.
+	// 1:5 is right after both, where the first correction lands inside the second one and does not move the cursor.
+	{ name: 'editor type wide characters', run: ['editor.sh', 'type', '--at', '1:1', '# \u{1F600}\u6F22 ab '], check: o => includes(o.json!.text, '# \u{1F600}\u6F22 ab # drive-positron') },
+	{ name: 'editor goto a column after wide characters', run: ['editor.sh', 'goto', '1:5'], check: o => o.json!.column !== 5 && `column ${o.json!.column}` },
+	{ name: 'editor undo the wide characters', run: ['editor.sh', 'key', 'ControlOrMeta+z'], check: o => String(o.json!.text).includes('ab') && `text ${o.json!.text}` },
 	{ name: 'editor type --at', run: ['editor.sh', 'type', '--at', '1:1', '# smoke-at '], check: o => (o.json!.actedAt !== '1:1' && `acted at ${o.json!.actedAt}`) || includes(o.json!.text, '# smoke-at # drive-positron') },
 	{ name: 'editor key reports where', run: ['editor.sh', 'key', 'End'], check: o => (o.json!.actedAt !== '1:12' && `acted at ${o.json!.actedAt}`) },
 	// A key with nowhere to go is a no-op, said so; one that should select and selects nothing fails.

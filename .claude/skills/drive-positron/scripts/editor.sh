@@ -34,7 +34,9 @@
 #                    open, which centres the line; fail when it landed
 #                    elsewhere: a shorter file, or a column past the line's
 #                    end (the error says how long the line is), or a line not
-#                    drawn on screen (it tries twice)
+#                    drawn on screen (it tries twice). COL, here and in --at,
+#                    counts as the status bar's Col and "column" do: an emoji
+#                    or CJK character is 1
 #   type TEXT        paste TEXT (or stdin) at the cursor; checks its last line
 #                    is now there (or in the input that has focus, such as
 #                    the breakpoint widget). --at LINE[:COL] goes there first
